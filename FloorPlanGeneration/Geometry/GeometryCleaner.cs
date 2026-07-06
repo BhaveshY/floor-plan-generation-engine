@@ -80,7 +80,7 @@ namespace FloorPlanGeneration.Geometry
                 Point2 lastInput = input.Points[input.Points.Count - 1];
                 if (!first.EqualsWithin(lastInput, tolerance))
                 {
-                    result.Diagnostics.Add(Diagnostic.Warning(
+                    result.Diagnostics.Add(Diagnostic.Info(
                         "geometry.implicit_close",
                         "Input polygon was not explicitly closed; engine closed the ring between last and first vertices.",
                         sourceId));

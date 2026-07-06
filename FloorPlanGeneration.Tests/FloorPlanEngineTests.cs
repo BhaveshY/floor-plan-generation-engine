@@ -747,6 +747,25 @@ namespace FloorPlanGeneration.Tests
             }
         }
 
+        [Fact]
+        public async Task WebApiFonts_ListsShippedFontFilesSoTheClientNeverProbes()
+        {
+            using (WebApplicationFactory<global::Program> factory = new WebApplicationFactory<global::Program>())
+            using (HttpClient client = factory.CreateClient())
+            using (JsonDocument fonts = JsonDocument.Parse(await client.GetStringAsync("/api/fonts")))
+            {
+                List<string> files = fonts.RootElement.GetProperty("files")
+                    .EnumerateArray()
+                    .Select(f => f.GetString())
+                    .ToList();
+
+                Assert.Contains("InterVariable.woff2", files);
+                Assert.All(files, f => Assert.False(string.IsNullOrWhiteSpace(f)));
+                // The manifest lists font binaries only — documentation files stay out.
+                Assert.DoesNotContain(files, f => f.EndsWith(".md", StringComparison.OrdinalIgnoreCase));
+            }
+        }
+
         [Theory]
         [InlineData("/")]
         [InlineData("/api/health")]

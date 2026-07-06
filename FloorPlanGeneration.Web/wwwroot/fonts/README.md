@@ -6,9 +6,11 @@ which uses the **Akkurat Std** typeface (sans) and **Akkurat Mono Std** (mono).
 ## Akkurat is not committed
 
 Akkurat is a **commercially licensed** typeface (Lineto). It is intentionally **not**
-checked into this repository (see the `.gitignore` entry). The UI references it via
-`@font-face` in `styles.css`, and **gracefully falls back** to the system sans-serif
-stack when the files are absent — so the app is fully functional without them.
+checked into this repository (see the `.gitignore` entry). At boot, `app.js` asks
+`GET /api/fonts` which font files actually exist in this directory and registers only
+those via the FontFace API — so a machine without the license never requests a
+missing font file (zero 404s), and the UI **gracefully falls back** to the shipped
+`InterVariable.woff2` (declared in `styles.css`) and then the system sans stack.
 
 ## To enable EBA branding locally
 
@@ -25,6 +27,8 @@ AkkuratMonoStd.otf
 ```
 
 Then hard-refresh the browser (Cmd/Ctrl+Shift+R). No rebuild is required — these are
-static assets served from `wwwroot/`.
+static assets served from `wwwroot/`, and the `/api/fonts` manifest picks them up on
+the next page load.
 
-`InterVariable.woff2` (open-licensed) remains in this directory as the previous default.
+`InterVariable.woff2` (open-licensed) ships with the repo as the guaranteed webfont
+fallback ahead of the system stack.

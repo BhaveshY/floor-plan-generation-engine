@@ -988,10 +988,18 @@ namespace FloorPlanGeneration
                 .ToList();
             foreach (RoomTypeRule rule in input.Program.RoomTypes)
             {
-                if (rule.MinWidth < 0.0 || double.IsNaN(rule.MinWidth)) rule.MinWidth = 0.0;
-                if (rule.MinDepth < 0.0 || double.IsNaN(rule.MinDepth)) rule.MinDepth = 0.0;
-                if (rule.MinArea < 0.0 || double.IsNaN(rule.MinArea)) rule.MinArea = 0.0;
-                if (rule.MaxAspect < 0.0 || double.IsNaN(rule.MaxAspect)) rule.MaxAspect = 0.0;
+                bool ruleClamped = false;
+                if (rule.MinWidth < 0.0 || double.IsNaN(rule.MinWidth)) { rule.MinWidth = 0.0; ruleClamped = true; }
+                if (rule.MinDepth < 0.0 || double.IsNaN(rule.MinDepth)) { rule.MinDepth = 0.0; ruleClamped = true; }
+                if (rule.MinArea < 0.0 || double.IsNaN(rule.MinArea)) { rule.MinArea = 0.0; ruleClamped = true; }
+                if (rule.MaxAspect < 0.0 || double.IsNaN(rule.MaxAspect)) { rule.MaxAspect = 0.0; ruleClamped = true; }
+                if (ruleClamped)
+                {
+                    diagnostics.Add(Diagnostic.Warning(
+                        "input.room_type_rule_clamped",
+                        "Room-type rule '" + rule.Type + "' had negative or non-numeric bounds; the offending values were reset to 0.",
+                        rule.Type));
+                }
             }
 
             if (input.Rules == null) input.Rules = new RuleSet();
@@ -1004,6 +1012,10 @@ namespace FloorPlanGeneration
                 double.IsInfinity(input.Rules.GridModule))
             {
                 input.Rules.GridModule = 0.0;
+                diagnostics.Add(Diagnostic.Warning(
+                    "input.default_grid_module",
+                    "Grid module was invalid and was reset to 0, which disables grid snapping.",
+                    "rules.gridModule"));
             }
 
             if (input.GenerationSettings == null) input.GenerationSettings = new GenerationSettings();
@@ -1015,6 +1027,44 @@ namespace FloorPlanGeneration
                 input.GenerationSettings.ScoringWeights =
                     new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
             }
+
+            NormalizeScoringWeights(input.GenerationSettings, diagnostics);
+        }
+
+        // The full set of keys ScoreVariant reads through GetWeight; keep in sync with it.
+        private static readonly HashSet<string> KnownScoringWeightKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "adjacencyMatch", "daylight", "efficiency", "netGrossRatio", "unitMixMatch", "unitQuality"
+        };
+
+        private const string KnownScoringWeightList = "adjacencyMatch, daylight, efficiency, netGrossRatio, unitMixMatch, unitQuality";
+
+        // JSON deserialization replaces the schema's case-insensitive weights dictionary with a
+        // case-sensitive one, so this rebuild is what actually makes "Efficiency" == "efficiency".
+        // Every key the scorer will silently skip is reported here instead of vanishing.
+        private static void NormalizeScoringWeights(GenerationSettings settings, List<Diagnostic> diagnostics)
+        {
+            // Negative and non-finite values are already rejected by the input contract,
+            // so only unrecognized keys can still vanish silently — report those.
+            List<string> orderedKeys = settings.ScoringWeights.Keys.OrderBy(k => k, StringComparer.OrdinalIgnoreCase).ToList();
+            Dictionary<string, double> normalized = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+            foreach (string key in orderedKeys)
+            {
+                if (!normalized.ContainsKey(key))
+                {
+                    normalized[key] = settings.ScoringWeights[key];
+                }
+
+                if (!KnownScoringWeightKeys.Contains(key))
+                {
+                    diagnostics.Add(Diagnostic.Warning(
+                        "input.unknown_scoring_weight",
+                        "Scoring weight '" + key + "' is not a scored metric and is ignored. Scored metrics: " + KnownScoringWeightList + ".",
+                        key));
+                }
+            }
+
+            settings.ScoringWeights = normalized;
         }
 
         private static void AddCheck(ValidationReport report, string name, bool passed, string severity, string reason, string sourceId)

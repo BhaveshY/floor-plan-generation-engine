@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>EBA Floor Plan Generator</title>
-  <link rel="stylesheet" href="styles.css?v=20260630-3">
+  <link rel="stylesheet" href="styles.css?v=20260706-1">
 </head>
 <body>
   <main class="app-shell">
@@ -141,27 +141,27 @@
           </fieldset>
 
           <fieldset data-setup-step="advanced">
-            <legend>Advanced / Experimental</legend>
+            <legend>Layout Quality Options</legend>
             <div class="pref-list">
               <label class="toggle-row pref-row">
                 <input id="corridorSpine" type="checkbox">
-                <span>Corridor spine (P2)</span>
+                <span>Deliberate corridor placement</span>
               </label>
               <label class="toggle-row pref-row">
                 <input id="driftToMargin" type="checkbox">
-                <span>Drift rooms to margins (P2)</span>
+                <span>Push spare depth to the facade</span>
               </label>
               <label class="toggle-row pref-row">
                 <input id="usePortfolioPriors" type="checkbox">
-                <span>Use portfolio priors (P3)</span>
+                <span>German-norm priors (EBA data pending)</span>
               </label>
               <label class="toggle-row pref-row">
                 <input id="recommendVariant" type="checkbox">
-                <span>Recommend best variant (P4)</span>
+                <span>Recommend best variant</span>
               </label>
               <label class="toggle-row pref-row">
                 <input id="critiqueVariants" type="checkbox">
-                <span>Critique variants (P5)</span>
+                <span>Critique variants</span>
               </label>
             </div>
           </fieldset>
@@ -410,7 +410,7 @@
     </section>
   </main>
 
-  <script src="app.js?v=20260630-3"></script>
+  <script src="app.js?v=20260706-1"></script>
 </body>
 </html>
 

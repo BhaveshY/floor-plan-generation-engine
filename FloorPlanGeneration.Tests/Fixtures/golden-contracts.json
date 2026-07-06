@@ -9,7 +9,7 @@
         "grossArea":  924,
         "usableArea":  888,
         "requiredDiagnosticCodes":  [
-                                        "geometry.implicit_close"
+                                        "geometry.closed_ring"
                                     ],
         "variants":  [
                          {
@@ -90,7 +90,7 @@
         "grossArea":  1128,
         "usableArea":  1092,
         "requiredDiagnosticCodes":  [
-                                        "geometry.implicit_close"
+                                        "geometry.closed_ring"
                                     ],
         "variants":  [
                          {
@@ -160,7 +160,7 @@
         "grossArea":  1588,
         "usableArea":  1552,
         "requiredDiagnosticCodes":  [
-                                        "geometry.implicit_close"
+                                        "geometry.closed_ring"
                                     ],
         "variants":  [
                          {
@@ -219,7 +219,7 @@
         "grossArea":  48,
         "usableArea":  48,
         "requiredDiagnosticCodes":  [
-                                        "geometry.implicit_close",
+                                        "geometry.closed_ring",
                                         "input.floorplate_too_narrow_for_mvp"
                                     ],
         "variants":  [

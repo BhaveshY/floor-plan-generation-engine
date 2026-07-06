@@ -15,6 +15,7 @@ namespace FloorPlanGeneration.Generation
         private readonly UnitMixPlanner _mixPlanner;
         private readonly RoomTemplateGenerator _roomGenerator;
         private readonly double _tolerance;
+        private readonly HashSet<string> _reportedCenterlines = new HashSet<string>(StringComparer.Ordinal);
 
         public CandidateGenerator(CleanedInput input)
         {
@@ -421,12 +422,26 @@ namespace FloorPlanGeneration.Generation
                 _input.Source.Access.CorridorCenterlines != null &&
                 _input.Source.Access.CorridorCenterlines.Count > 0)
             {
-                LineInput line = _input.Source.Access.CorridorCenterlines[variantIndex % _input.Source.Access.CorridorCenterlines.Count];
-                CorridorStrategy provided = CorridorFromLine(line, diagnostics);
+                int lineIndex = variantIndex % _input.Source.Access.CorridorCenterlines.Count;
+                LineInput line = _input.Source.Access.CorridorCenterlines[lineIndex];
+                string lineKey = string.IsNullOrWhiteSpace(line.Id)
+                    ? "corridorCenterlines[" + lineIndex.ToString(CultureInfo.InvariantCulture) + "]"
+                    : line.Id;
+                CorridorStrategy provided = CorridorFromLine(line, lineKey);
                 if (provided != null)
                 {
                     diagnostics.Add(Diagnostic.Info("generation.corridor_from_input", "Used provided corridor centerline.", line.Id));
                     return provided;
+                }
+
+                // A discarded user instruction is reported once per centerline at output
+                // level; the per-variant fall-through below stays silent by design.
+                if (_reportedCenterlines.Add("rejected:" + lineKey))
+                {
+                    Diagnostics.Add(Diagnostic.Warning(
+                        "generation.corridor_centerline_rejected",
+                        "Provided corridor centerline was outside the floorplate or blocked by a hole/fixed element; the engine derived a corridor instead.",
+                        lineKey));
                 }
             }
 
@@ -733,15 +748,16 @@ namespace FloorPlanGeneration.Generation
             return Math.Max(10.0, best * 1.25);
         }
 
-        private CorridorStrategy CorridorFromLine(LineInput line, List<Diagnostic> diagnostics)
+        private CorridorStrategy CorridorFromLine(LineInput line, string lineKey)
         {
             double width = Math.Max(_input.Source.Rules.MinCorridorWidth, 1.2);
             double dx = Math.Abs(line.End.X - line.Start.X);
             double dy = Math.Abs(line.End.Y - line.Start.Y);
+            CorridorStrategy strategy;
             if (dx >= dy)
             {
                 double centerY = (line.Start.Y + line.End.Y) * 0.5;
-                CorridorStrategy strategy = new CorridorStrategy
+                strategy = new CorridorStrategy
                 {
                     Id = string.IsNullOrWhiteSpace(line.Id) ? "corridor-1" : line.Id,
                     Orientation = CorridorOrientation.Horizontal,
@@ -751,21 +767,36 @@ namespace FloorPlanGeneration.Generation
                     MaxY = centerY + (width * 0.5),
                     Width = width
                 };
-                return CorridorIsUsable(strategy) ? strategy : null;
+            }
+            else
+            {
+                double centerX = (line.Start.X + line.End.X) * 0.5;
+                strategy = new CorridorStrategy
+                {
+                    Id = string.IsNullOrWhiteSpace(line.Id) ? "corridor-1" : line.Id,
+                    Orientation = CorridorOrientation.Vertical,
+                    MinX = centerX - (width * 0.5),
+                    MaxX = centerX + (width * 0.5),
+                    MinY = Math.Min(line.Start.Y, line.End.Y),
+                    MaxY = Math.Max(line.Start.Y, line.End.Y),
+                    Width = width
+                };
             }
 
-            double centerX = (line.Start.X + line.End.X) * 0.5;
-            CorridorStrategy vertical = new CorridorStrategy
+            if (!CorridorIsUsable(strategy))
             {
-                Id = string.IsNullOrWhiteSpace(line.Id) ? "corridor-1" : line.Id,
-                Orientation = CorridorOrientation.Vertical,
-                MinX = centerX - (width * 0.5),
-                MaxX = centerX + (width * 0.5),
-                MinY = Math.Min(line.Start.Y, line.End.Y),
-                MaxY = Math.Max(line.Start.Y, line.End.Y),
-                Width = width
-            };
-            return CorridorIsUsable(vertical) ? vertical : null;
+                return null;
+            }
+
+            if (Math.Min(dx, dy) > _tolerance && _reportedCenterlines.Add("flattened:" + lineKey))
+            {
+                Diagnostics.Add(Diagnostic.Info(
+                    "generation.corridor_centerline_flattened",
+                    "Provided corridor centerline was diagonal; the engine projected it onto its dominant axis.",
+                    lineKey));
+            }
+
+            return strategy;
         }
 
         private CorridorStrategy TryCorridorAtFraction(CorridorOrientation orientation, double fraction, double width, List<Diagnostic> diagnostics)

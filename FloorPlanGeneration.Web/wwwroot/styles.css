@@ -1311,7 +1311,9 @@ textarea.dragging {
 }
 
 .preview-frame.is-stale::after {
-  content: "Regenerating from edited inputs";
+  /* The badge text names the actual cause (set per state in updateDirtyState):
+     a queued regeneration, a checks-only run, or a kept previous plan. */
+  content: attr(data-stale-note);
   position: absolute;
   top: 60px;
   left: 14px;
@@ -3840,53 +3842,14 @@ pre {
    wins the cascade over the base component styles above.
    ===================================================================== */
 
-/* EBA corporate typeface — Akkurat Std, self-hosted (CSP: default-src 'self'). */
+/* Typefaces. The licensed EBA corporate faces (Akkurat Std / Akkurat Mono Std) are
+   drop-in assets that may be absent: app.js registers only the files the /api/fonts
+   manifest reports, so this stylesheet never references a font file that might not
+   exist. Inter Variable ships with the repo and is the guaranteed webfont fallback. */
 @font-face {
-  font-family: "Akkurat Std";
-  src: url("fonts/AkkuratStd-Light.otf") format("opentype");
-  font-weight: 300;
-  font-style: normal;
-  font-display: swap;
-}
-@font-face {
-  font-family: "Akkurat Std";
-  src: url("fonts/AkkuratStd-LightItalic.otf") format("opentype");
-  font-weight: 300;
-  font-style: italic;
-  font-display: swap;
-}
-@font-face {
-  font-family: "Akkurat Std";
-  src: url("fonts/AkkuratStd-Regular.otf") format("opentype");
-  font-weight: 400;
-  font-style: normal;
-  font-display: swap;
-}
-@font-face {
-  font-family: "Akkurat Std";
-  src: url("fonts/AkkuratStd-Italic.otf") format("opentype");
-  font-weight: 400;
-  font-style: italic;
-  font-display: swap;
-}
-@font-face {
-  font-family: "Akkurat Std";
-  src: url("fonts/AkkuratStd-Bold.otf") format("opentype");
-  font-weight: 700;
-  font-style: normal;
-  font-display: swap;
-}
-@font-face {
-  font-family: "Akkurat Std";
-  src: url("fonts/AkkuratStd-BoldItalic.otf") format("opentype");
-  font-weight: 700;
-  font-style: italic;
-  font-display: swap;
-}
-@font-face {
-  font-family: "Akkurat Mono Std";
-  src: url("fonts/AkkuratMonoStd.otf") format("opentype");
-  font-weight: 400;
+  font-family: "Inter Variable";
+  src: url("fonts/InterVariable.woff2") format("woff2");
+  font-weight: 100 900;
   font-style: normal;
   font-display: swap;
 }
@@ -3894,7 +3857,7 @@ pre {
 /* Akkurat ships Light/Regular/Bold (300/400/700); the 500/600/680/760 weights in the
    type scale snap to the nearest real face (no faux-bold), giving a clean 3-tier hierarchy. */
 :root {
-  --font-sans: "Akkurat Std", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --font-sans: "Akkurat Std", "Inter Variable", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
   --font-mono: "Akkurat Mono Std", "Cascadia Mono", "SFMono-Regular", ui-monospace, Consolas, "Liberation Mono", monospace;
 }
 

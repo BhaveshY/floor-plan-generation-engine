@@ -167,6 +167,24 @@ app.MapGet("/api/samples/{name}", (string name) =>
     return Results.Content(json, "application/json");
 });
 
+// The licensed Akkurat faces are drop-in assets that may be absent (see
+// wwwroot/fonts/README.md); this manifest lets the client register only the
+// files that exist, so a machine without them never requests a missing font.
+app.MapGet("/api/fonts", () =>
+{
+    string fontsRoot = Path.Combine(app.Environment.WebRootPath ?? string.Empty, "fonts");
+    string[] fontExtensions = { ".otf", ".ttf", ".woff", ".woff2" };
+    List<string> files = Directory.Exists(fontsRoot)
+        ? Directory.EnumerateFiles(fontsRoot)
+            .Where(path => fontExtensions.Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase))
+            .Select(Path.GetFileName)
+            .OrderBy(name => name, StringComparer.OrdinalIgnoreCase)
+            .ToList()
+        : new List<string>();
+
+    return Results.Json(new { files });
+});
+
 app.MapGet("/api/schemas/{kind}", (string kind) =>
 {
     string fileName;

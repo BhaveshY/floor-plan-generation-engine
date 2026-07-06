@@ -21,6 +21,7 @@
   editReadout: "",
   inputDirty: false,
   previewStale: false,
+  staleReason: "",
   autoGenerateTimer: 0,
   runSerial: 0,
   inputRevision: 0,
@@ -155,6 +156,7 @@ async function init() {
   bindEvents();
   updateActiveNav();
   probeAiAssist();
+  loadCorporateFonts();
   try {
     await loadSamples();
     if (!restoreDraft()) {
@@ -303,6 +305,39 @@ function bindEvents() {
   });
 }
 
+// The licensed Akkurat faces are drop-in assets (see wwwroot/fonts/README.md):
+// the server reports which files actually exist and only those register as
+// FontFaces, so a machine without the license never fires a failing font
+// request. The shipped Inter Variable fallback is declared statically in CSS.
+async function loadCorporateFonts() {
+  const faces = [
+    { file: "AkkuratStd-Light.otf", family: "Akkurat Std", weight: "300", italic: false },
+    { file: "AkkuratStd-LightItalic.otf", family: "Akkurat Std", weight: "300", italic: true },
+    { file: "AkkuratStd-Regular.otf", family: "Akkurat Std", weight: "400", italic: false },
+    { file: "AkkuratStd-Italic.otf", family: "Akkurat Std", weight: "400", italic: true },
+    { file: "AkkuratStd-Bold.otf", family: "Akkurat Std", weight: "700", italic: false },
+    { file: "AkkuratStd-BoldItalic.otf", family: "Akkurat Std", weight: "700", italic: true },
+    { file: "AkkuratMonoStd.otf", family: "Akkurat Mono Std", weight: "400", italic: false }
+  ];
+  try {
+    const response = await fetch("/api/fonts");
+    if (!response.ok || typeof FontFace === "undefined") { return; }
+    const manifest = await response.json();
+    const available = new Set(Array.isArray(manifest.files) ? manifest.files : []);
+    for (const face of faces) {
+      if (!available.has(face.file)) { continue; }
+      // Descriptors are assigned (not passed as an object literal) so the CSP
+      // guard's inline-style scan stays a simple whole-file rule.
+      const fontFace = new FontFace(face.family, `url(fonts/${face.file})`);
+      fontFace.weight = face.weight;
+      if (face.italic) { fontFace.style = "italic"; }
+      document.fonts.add(await fontFace.load());
+    }
+  } catch (error) {
+    // Fonts are cosmetic — any failure silently keeps the shipped Inter/system stack.
+  }
+}
+
 async function loadSamples() {
   const samples = await fetchJson("/api/samples");
   state.samples = samples;
@@ -393,6 +428,7 @@ function setInput(input, options = {}) {
     state.lastPreviewResponse = null;
     state.selectedVariantId = "";
     state.previewStale = false;
+    state.staleReason = "";
   }
   syncFormFromInput(state.input);
   setEditorFromInput(state.input);
@@ -1161,7 +1197,7 @@ function renderPromptUnderstood(intent, text) {
   if (!chips.length) {
     const empty = document.createElement("span");
     empty.className = "prompt-understood-empty";
-    empty.textContent = "No specific constraints found — generating from the current settings.";
+    empty.textContent = "No specific constraints recognized — layout settings were reset to studio defaults with a fresh seed.";
     host.appendChild(empty);
     return;
   }
@@ -1268,7 +1304,9 @@ async function generateFromPrompt() {
         els.projectName.value = briefText;
       }
     }
-    applyPromptToForm(intent);
+    // An empty brief is a plain "generate again": the form is the user's state
+    // and must survive untouched. Only a real brief rewrites it.
+    if (text) { applyPromptToForm(intent); }
     syncInputFromForm();
     setEditorFromInput(state.input);
     saveDraft();
@@ -1280,6 +1318,9 @@ async function generateFromPrompt() {
     }
     if (!(intent.understood || []).length && text) {
       appendPromptNote("Refreshed the layout seed — every brief explores a new scheme");
+    }
+    if (text && (intent.understood || []).length) {
+      appendPromptNote("Unmentioned settings reset to studio defaults");
     }
     await runEngine(false);
     await relaxStrictnessIfNoVariants();
@@ -1418,6 +1459,7 @@ async function runEngine(validateOnly) {
     });
     if (runId !== state.runSerial || requestInputRevision !== state.inputRevision) {
       state.previewStale = Boolean(state.lastPreviewResponse);
+      state.staleReason = state.previewStale ? "superseded" : "";
       state.pendingRunMode = state.pendingRunMode || "generate";
       renderAll();
       return;
@@ -1439,7 +1481,16 @@ async function runEngine(validateOnly) {
     } else if (!state.lastPreviewResponse) {
       state.selectedVariantId = "";
     }
-    state.previewStale = !hasPreview && Boolean(state.lastPreviewResponse);
+    if (validateOnly) {
+      // A Check run leaves the canvas untouched: the kept plan is stale only when
+      // it was generated from different inputs than the ones just checked.
+      const signature = JSON.stringify(request.input);
+      state.previewStale = Boolean(state.lastPreviewResponse) && state.lastRunInputSignature !== signature;
+      state.staleReason = state.previewStale ? "check-only" : "";
+    } else {
+      state.previewStale = !hasPreview && Boolean(state.lastPreviewResponse);
+      state.staleReason = state.previewStale ? "zero-valid" : "";
+    }
     state.inputDirty = false;
     setStatus(`${friendlyStatus(response.status)} · ${response.validVariantCount}/${response.variantCount} valid variants`);
     renderAll();
@@ -1474,7 +1525,9 @@ function renderAll() {
   renderExportSummary(output);
   renderHypergraphPreview(visualOutput);
   renderSchedule(visualOutput);
-  renderValidation(output);
+  // Checks describe the plan on canvas (the kept preview), so a validate-only
+  // run refreshes diagnostics above without wiping the panel below.
+  renderValidation(visualOutput);
   renderSelectionInspector(visualOutput);
   renderRoomReviewSchedule(visualOutput);
   renderSubtitles(output, visualOutput);
@@ -1672,11 +1725,26 @@ function buildSetupReview(output) {
   `;
 }
 
+// The badge over the canvas states the actual cause of the stale plan: a queued
+// regeneration really is coming for edits, while a failed run or an all-invalid
+// result must not promise one.
+function staleBadgeText() {
+  if (state.inputDirty && state.response) { return "Regenerating from edited inputs"; }
+  switch (state.staleReason) {
+    case "superseded": return "Regenerating from edited inputs";
+    case "check-only": return "Checked only — plan predates the latest edits";
+    case "zero-valid": return "No valid variants — showing the last generated plan";
+    case "error": return "Request failed — showing the last generated plan";
+    default: return "Showing a previously generated plan";
+  }
+}
+
 function updateDirtyState() {
   const stalePreview = Boolean((state.inputDirty && state.response) || state.previewStale);
   els.previewFrame.classList.toggle("is-stale", stalePreview);
   els.previewFrame.classList.toggle("is-dragging", Boolean(state.dragEdit));
   els.previewFrame.classList.toggle("is-edit-mode", Boolean(state.editMode && state.viewMode !== "axon"));
+  els.previewFrame.dataset.staleNote = stalePreview ? staleBadgeText() : "";
   els.planSvg.classList.toggle("stale-preview", stalePreview);
 
   if (!state.inputDirty && !state.previewStale) {
@@ -7272,7 +7340,10 @@ function renderPlanTitleBlock(output) {
   const net = Number(metrics.sellableArea);
   const gross = floorplate ? Number(floorplate.grossArea) : NaN;
   const ratio = Number(metrics.netGrossRatio);
-  const efficiency = Number.isFinite(ratio)
+  // Labelled as the ratio it is: the engine's "efficiency" score is a different
+  // quantity (sellable area vs. circulation), so calling this one Efficiency
+  // would make the sheet disagree with the scorer.
+  const netGrossShare = Number.isFinite(ratio)
     ? ratio
     : (Number.isFinite(net) && Number.isFinite(gross) && gross > 0 ? net / gross : NaN);
   const projectName = formatProjectName(output ? output.projectId : "");
@@ -7281,7 +7352,7 @@ function renderPlanTitleBlock(output) {
     ["Rooms", String((variant.rooms || []).length)],
     ["Net area", Number.isFinite(net) ? `${formatNumber(net, 0)} m²` : "-"],
     ["Gross area", Number.isFinite(gross) ? `${formatNumber(gross, 0)} m²` : "-"],
-    ["Efficiency", Number.isFinite(efficiency) ? `${formatNumber(efficiency * 100, 0)}%` : "-"]
+    ["Net/gross", Number.isFinite(netGrossShare) ? `${formatNumber(netGrossShare * 100, 0)}%` : "-"]
   ];
   const schedule = rows
     .map(([key, value]) => `<div><dt>${escapeHtml(key)}</dt><dd>${escapeHtml(value)}</dd></div>`)
@@ -7732,9 +7803,9 @@ function renderExportSummary(output) {
       <button type="button" data-export-action="copy-rhino">Copy Rhino</button>
     </div>
     <div>
-      <span>IFC / BIM Ready</span>
+      <span>BIM handoff (JSON)</span>
       <strong>${escapeHtml(variant ? `${countExternalIds(variant)} stable external ids` : "No element ids yet")}</strong>
-      <button type="button" data-export-action="copy-ifc">Copy IFC</button>
+      <button type="button" data-export-action="copy-ifc">Copy BIM JSON</button>
     </div>
     <div>
       <span>SVG / Report</span>
@@ -8203,6 +8274,7 @@ function renderError(code, message) {
     state.selectedVariantId = "";
   }
   state.previewStale = Boolean(state.lastPreviewResponse);
+  state.staleReason = state.previewStale ? "error" : "";
   renderAll();
 }
 

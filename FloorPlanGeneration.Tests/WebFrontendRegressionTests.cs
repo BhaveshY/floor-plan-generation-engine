@@ -1967,6 +1967,94 @@ namespace FloorPlanGeneration.Tests
             Assert.Contains("\"Recommended variant\"", renderVariants, StringComparison.Ordinal);
         }
 
+        [Fact]
+        public void StaleBadgeStatesAndChecksPanelTellTheTruth()
+        {
+            string app = ReadWebFile("app.js");
+            string styles = ReadWebFile("styles.css");
+            string runEngine = SliceFunction(app, "runEngine");
+            string updateDirtyState = SliceFunction(app, "updateDirtyState");
+            string renderAll = SliceFunction(app, "renderAll");
+            string staleBadgeText = SliceFunction(app, "staleBadgeText");
+
+            // A Check (validate-only) run is stale only when the visible plan predates the
+            // current inputs — a signature comparison, never a blanket "regenerating" claim.
+            Assert.Contains("if (validateOnly)", runEngine, StringComparison.Ordinal);
+            Assert.Contains("state.lastRunInputSignature !== signature", runEngine, StringComparison.Ordinal);
+            Assert.Contains("state.staleReason", runEngine, StringComparison.Ordinal);
+
+            // The badge names the actual cause of each stale state on the canvas.
+            Assert.Contains("dataset.staleNote", updateDirtyState, StringComparison.Ordinal);
+            Assert.Contains("\"zero-valid\"", staleBadgeText, StringComparison.Ordinal);
+            Assert.Contains("\"check-only\"", staleBadgeText, StringComparison.Ordinal);
+            Assert.Contains("No valid variants", staleBadgeText, StringComparison.Ordinal);
+            Assert.Contains("content: attr(data-stale-note)", styles, StringComparison.Ordinal);
+            Assert.DoesNotContain("content: \"Regenerating from edited inputs\"", styles, StringComparison.Ordinal);
+
+            // The Checks panel describes the plan on canvas, so a Check run never wipes it.
+            Assert.Contains("renderValidation(visualOutput)", renderAll, StringComparison.Ordinal);
+            Assert.DoesNotContain("renderValidation(output)", renderAll, StringComparison.Ordinal);
+        }
+
+        [Fact]
+        public void PromptFlowAppliesOnlyRealBriefsAndSaysWhatResets()
+        {
+            string app = ReadWebFile("app.js");
+            string generateFromPrompt = SliceFunction(app, "generateFromPrompt");
+            string renderPromptUnderstood = SliceFunction(app, "renderPromptUnderstood");
+
+            // An empty brief never rewrites the form, and a real brief says outright that
+            // unmentioned settings were reset instead of pretending nothing changed.
+            Assert.Contains("if (text) { applyPromptToForm(intent); }", generateFromPrompt, StringComparison.Ordinal);
+            Assert.Contains("Unmentioned settings reset to studio defaults", generateFromPrompt, StringComparison.Ordinal);
+            Assert.Contains("reset to studio defaults", renderPromptUnderstood, StringComparison.Ordinal);
+            Assert.DoesNotContain("generating from the current settings", renderPromptUnderstood, StringComparison.Ordinal);
+        }
+
+        [Fact]
+        public void ProductLabelsMatchWhatTheFeaturesActuallyDo()
+        {
+            string app = ReadWebFile("app.js");
+            string index = ReadWebFile("index.html");
+            string renderPlanTitleBlock = SliceFunction(app, "renderPlanTitleBlock");
+            string renderExportSummary = SliceFunction(app, "renderExportSummary");
+
+            // The quality-option toggles speak plain language, and the priors toggle admits
+            // its data source is pending rather than implying live portfolio input.
+            Assert.Contains("<legend>Layout Quality Options</legend>", index, StringComparison.Ordinal);
+            Assert.DoesNotContain("Advanced / Experimental", index, StringComparison.Ordinal);
+            Assert.Contains("German-norm priors (EBA data pending)", index, StringComparison.Ordinal);
+
+            // The title block labels the net/gross ratio as what it is — the engine's
+            // "efficiency" score is a different quantity (sellable vs. circulation).
+            Assert.Contains("\"Net/gross\"", renderPlanTitleBlock, StringComparison.Ordinal);
+            Assert.DoesNotContain("\"Efficiency\"", renderPlanTitleBlock, StringComparison.Ordinal);
+
+            // The export card says what the payload is (BIM handoff JSON), not "IFC".
+            Assert.Contains("BIM handoff (JSON)", renderExportSummary, StringComparison.Ordinal);
+            Assert.DoesNotContain("IFC / BIM Ready", renderExportSummary, StringComparison.Ordinal);
+            Assert.Contains("Copy BIM JSON", renderExportSummary, StringComparison.Ordinal);
+        }
+
+        [Fact]
+        public void CorporateFontsLoadFromManifestWithoutPhantomRequests()
+        {
+            string app = ReadWebFile("app.js");
+            string styles = ReadWebFile("styles.css");
+            string loadCorporateFonts = SliceFunction(app, "loadCorporateFonts");
+
+            // Only the shipped InterVariable file is declared statically; the licensed
+            // Akkurat faces register at boot from the /api/fonts manifest, so a machine
+            // without the license never fires a single failing font request.
+            Assert.Contains("InterVariable.woff2", styles, StringComparison.Ordinal);
+            Assert.DoesNotContain("AkkuratStd-Regular.otf", styles, StringComparison.Ordinal);
+            Assert.Contains("\"Akkurat Std\", \"Inter Variable\"", styles, StringComparison.Ordinal);
+            Assert.Contains("\"/api/fonts\"", loadCorporateFonts, StringComparison.Ordinal);
+            Assert.Contains("new FontFace", loadCorporateFonts, StringComparison.Ordinal);
+            Assert.Contains("document.fonts.add", loadCorporateFonts, StringComparison.Ordinal);
+            Assert.Contains("loadCorporateFonts()", app, StringComparison.Ordinal);
+        }
+
         private static IEnumerable<string> Concat(string[] first, string[] second)
         {
             foreach (string value in first)
