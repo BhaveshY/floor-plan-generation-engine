@@ -77,11 +77,24 @@ The goal is met when ALL of the following hold:
 
 | # | Finding | Area | Effort |
 |---|---------|------|--------|
-| V1 | CLI stdin write uncancellable; stalled CLI wedges `/api/prompt/parse` forever (leaked process, held semaphore); fast-exit CLI → unhandled IOException 500 (`BriefIntentService.cs:400-404`) | Web API | M |
-| V2 | Zero logging on every failure path — engine exceptions, CLI stderr, API backstops all traceless (`Program.cs:264-267`, `FloorPlanEngine.cs:18-65`) | Observability | S |
+| V1 | ~~CLI stdin write uncancellable; stalled CLI wedges `/api/prompt/parse` forever (leaked process, held semaphore); fast-exit CLI → unhandled IOException 500 (`BriefIntentService.cs:400-404`)~~ **Fixed in WS-2** | Web API | M |
+| V2 | ~~Zero logging on every failure path — engine exceptions, CLI stderr, API backstops all traceless (`Program.cs:264-267`, `FloorPlanEngine.cs:18-65`)~~ **Fixed in WS-2** | Observability | S |
 | V3 | 9.3k-line studio frontend has zero executed tests — 53 source-grep tests pin strings (some are comments); the two already-shipped frontend bug classes exist only as text pins | Tests | L |
 | V4 | `/api/prompt/*` + BriefIntentService orchestration (ParseAsync, RunCliAsync, timeout-kill, envelope unwrap) never executed by any test | Tests | M |
 | V5 | Golden fixtures pin only the all-flags-off legacy path; the studio's actual daily config (grid 0.6 + furniture minimums) and all P2–P5 compositions are unpinned | Tests | M |
+
+**Verified majors from audit round 2** (2026-07-06, workflow `wf_26c1602e-256`;
+all adversarially confirmed; raw JSON in the session scratchpad,
+`audit-round2-frontendcore-codequality.json`):
+
+| # | Finding | Home | Effort |
+|---|---------|------|--------|
+| V6 | Undo/redo covers only direct-canvas edits — form/stepper and inspector mutations push no snapshot, so Ctrl+Z after a form edit reverts the wrong (older canvas) state and redo replays stale input (`app.js:460`, `app.js:5529`) | WS-6 | M |
+| V7 | Hypergraph builder and validator carry independently-maintained copies of the same constants (`IsAdjacencyMatrixKind`, angle sentinel, zero-weight default) — a one-sided edit fails `hypergraph_contract` on every variant (`TopologyGraph.cs:994`, `CandidateGenerator.cs:1715`) | WS-3 | S |
+| V8 | `ToPolygon(PolygonInput)` copy-pasted into six files with drifted null-guards and a six-way-pinned 1e-9 ring-close tolerance (`DwellingTemplateGenerator.cs:1086` et al.) | WS-3 | S |
+| V9 | CLI `TryReadSample` throws `FileNotFoundException` despite its Try-contract; `--write-sample` outside a repo checkout crashes unhandled with an exit code outside the documented 0/2/3/64 set (`Cli/Program.cs:201`) | WS-5 | S |
+| V10 | `ValidateVariant` is a 223-line monolith with `Passed` computed only at its tail — a check appended after line 601 silently never affects the verdict (`FloorPlanEngine.cs:382`) | WS-3 | M |
+| V11 | Five axis-mirrored generator function pairs (~500 lines); every golden sample is wider than tall, so the vertical halves are effectively untested and can silently diverge (`CandidateGenerator.cs:296`, `RoomTemplateGenerator.cs:230`) | WS-5 | M |
 
 **Evidence-cited majors awaiting verification** (file:line in the audit JSONs under the
 session scratchpad; re-verify then fix):
@@ -111,19 +124,33 @@ session scratchpad; re-verify then fix):
   zero samples/goldens/UI switch/doc section; no print/PDF/DXF and the "IFC / BIM Ready"
   card is a stub; P6 exists only as an uncommitted draft spec.
 
-**Minors/polish (~31)**: sample rings unclosed → `geometry.implicit_close` warnings on
-every shipped sample (goldens pin the noise); Akkurat @font-face 404s ×7 + orphaned
-InterVariable.woff2; SeededRandom 1.0 edge; critic excludes `living_sleeping`; silent
-`EnsureDefaults` clamps; "Efficiency" = two formulas on one screen; strict-mode blanket
-failures; doorless-room silence; English-only core-type detection (`Treppenhaus` missed);
-1321–1364 px horizontal overflow (1366×768 laptops); 4 view tabs in a 3-column mobile
-grid; dwelling stepper min=8 grows 7.2 m plates; 130 s un-cancellable AI parse; a11y
-(status line not aria-live, title block aria-hidden, 3D canvas focus invisible); no
-window drop guard; single localStorage draft slot; no German heuristic vocabulary;
-`/api/*` 404s answered with the SPA shell; `no-store` re-downloads 1.27 MB three.js every
-load; static `/api/health`; per-request `JsonSerializerOptions`; codex temp-file leak;
-adapter contract test pins 3/5 presets; ScriptRegressionTests silently green on Windows;
-CHANGELOG frozen at 0.1.0; roadmap stale; `<Nullable>disable</Nullable>` everywhere.
+**Minors/polish (~31)** — struck items fixed by WS-1/WS-2: ~~sample rings unclosed →
+`geometry.implicit_close` warnings on every shipped sample~~; ~~Akkurat @font-face 404s
+×7 + orphaned InterVariable.woff2~~; ~~SeededRandom 1.0 edge~~; critic excludes
+`living_sleeping`; ~~silent `EnsureDefaults` clamps~~; "Efficiency" = two formulas on
+one screen (WS-1 relabeled the title block; engine metric naming remains); strict-mode
+blanket failures; doorless-room silence; English-only core-type detection
+(`Treppenhaus` missed); 1321–1364 px horizontal overflow (1366×768 laptops); 4 view
+tabs in a 3-column mobile grid; dwelling stepper min=8 grows 7.2 m plates; 130 s
+un-cancellable AI parse; a11y (status line not aria-live, title block aria-hidden, 3D
+canvas focus invisible); no window drop guard; single localStorage draft slot; no
+German heuristic vocabulary; ~~`/api/*` 404s answered with the SPA shell~~;
+~~`no-store` re-downloads 1.27 MB three.js every load~~; ~~static `/api/health`~~;
+~~per-request `JsonSerializerOptions`~~ (Web side shared; CLI + `ConfigureJson` copies
+remain); codex temp-file leak; adapter contract test pins 3/5 presets;
+ScriptRegressionTests silently green on Windows; CHANGELOG frozen at 0.1.0; roadmap
+stale; `<Nullable>disable</Nullable>` everywhere.
+
+**New minors from audit round 2 (all confirmed):** double `/api/generate` on every page
+load (`app.js:166` un-awaited + queued rerun); `runEngine` has no fetch timeout — a hung
+generate wedges the toolbar until reload (`app.js:1455`); invalid Advanced-editor JSON
+is drafted verbatim and nukes the whole draft (geometry edits included) on reload
+(`app.js:395`); dead `data-plan-action` handlers and dead `rhino` nav branch; double
+`renderAll` after `setInput`; five committed `var` sites vs the AGENTS.md rule (nothing
+enforces it); EnsureDefaults carries unreachable repair branches the validator
+pre-empts (`input.default_tolerance` can never fire); misleading write-only `ref`
+params + unused `UnitTypeTarget`; dead public `FloorPlanEngine.Run` and
+`PortfolioPriors.UnitAreaMean`.
 
 ## Workstreams
 
@@ -134,13 +161,16 @@ anything touching generation output regenerates `golden-contracts.json` via
 `scripts/regen-golden-contracts.ps1` in the same commit — never hand-edited.
 
 ### WS-0 — Finish the audit (gate for WS-2 scope)
-- Re-run the two failed audits (frontend-core, code-quality) and the 21 pending
-  verifications — resume run `wf_5505d053-e39` (script already null-guarded; cached
-  audits return instantly, only verifiers re-run).
-- Triage: verified-real findings feed WS-1/2/3; refuted ones are dropped from this doc.
-- Exit: every major in the register is verified-real or removed.
+**Status: done 2026-07-06.** Ran as a fresh workflow (`wf_26c1602e-256`) instead of a
+resume: two auditors + adversarial verifiers over frontend-core and code-quality with
+the known-issue exclusion list. Six majors confirmed (V6–V11 above, none refuted);
+minors merged into the register.
+- ~~Re-run the two failed audits (frontend-core, code-quality)~~ done; triage folded in.
+- Exit met: every major in the register is verified-real or removed.
 
 ### WS-1 — Truth & trust (all S; immediate)
+**Status: done 2026-07-06, commit `ea5fd4e`** (11 engine diagnostics tests, 5
+frontend/endpoint tests; suite 213/213; browser-verified).
 - Fix the false "Regenerating…" stale state (distinct badge states for Check /
   zero-valid / edits-pending; Check must not wipe the Checks panel).
 - Prompt flow: apply only fields the intent set, or say exactly what was reset; never
@@ -158,6 +188,16 @@ anything touching generation output regenerates `golden-contracts.json` via
   control.
 
 ### WS-2 — Diagnosability & robustness (S/M)
+**Status: done 2026-07-06** (13 new tests in `RobustnessTests.cs` + extended pins;
+suite 226/226). Two deliberate deviations from the plan below: (a) `gridModule` gets no
+new contract error — WS-1's `input.default_grid_module` warn+reset already surfaces the
+rewrite, and a hard error would reject inputs that generate fine today; (b) SeededRandom
+is fixed by clamping `Next()`'s offset at the exclusive bound rather than changing the
+divisor — the pathological 1.0 draw (LCG state = uint.MaxValue, seed 653637408 proves
+it) no longer escapes, while every historic draw is byte-identical, so the frozen
+geometry SHA and all goldens stand untouched. Bonus fix found during RED: a fixed
+element legally named `corridor-1` crashed the hypergraph matrix builder (now a
+first-wins dictionary, precedent `TopologyGraph.cs:877`).
 - Engine: bind exceptions — `engine.exception_detail` diagnostic (type + first message
   line, deterministic); optional logging callback.
 - Web: `ILogger` on every failure path (engine backstop, CLI exit code + first 1 KB of
@@ -173,6 +213,11 @@ anything touching generation output regenerates `golden-contracts.json` via
 - Exit: any failure reproducible from the log alone; no wedge-able endpoint.
 
 ### WS-3 — Geometry safety net (M; the correctness core)
+- First, structural prep from audit round 2: split `ValidateVariant` into per-domain
+  check methods with `Passed` computed in the caller (V10) — the new checks below land
+  in the split, not the monolith; extract a shared `HypergraphConventions` for the
+  builder/validator constant twins (V7) and a single shared `ToPolygon` (V8) while in
+  these files.
 - Replace the overlap predicate with real intersection-area (orthogonal clip) +
   regression tests for co-extent rectangles.
 - New validation checks (error severity): room-vs-room overlap; watertight tiling
@@ -213,6 +258,9 @@ anything touching generation output regenerates `golden-contracts.json` via
   program blocks; EnsureDefaults negative tests (null elements, NaN, gridModule −1);
   `/api/samples`, `/api/schemas/{kind}` facts; PowerShell launcher smoke on Windows
   (SkippableFact, not silent green).
+- From audit round 2: a transposed-plate parity test so the vertical halves of the five
+  axis-mirrored generator pairs are actually exercised (V11); make CLI `TryReadSample`
+  honor its Try-contract and pin the missing-samples-dir behavior (V9).
 - Exit: a regression in anything an architect touches fails `dotnet test`.
 
 ### WS-6 — Production defaults & packaging (S/M)
@@ -229,8 +277,13 @@ anything touching generation output regenerates `golden-contracts.json` via
 - Refresh `docs/roadmap.md` + backfill CHANGELOG; commit the P6 spec + this goal doc.
 - UX debt from the register: dwelling stepper min, 1366×768 overflow, 4-tab mobile
   grid, toggle-effect chips in Run Review, AI-parse cancel button, a11y trio, window
-  drop guard, undo steps for inspector mutations, named local projects (IndexedDB or
-  server file store) beyond the single draft slot.
+  drop guard, named local projects (IndexedDB or server file store) beyond the single
+  draft slot.
+- V6 (major): form/stepper and inspector edits join the same undo/redo history as
+  canvas edits (snapshot before mutate, debounced for keystrokes) — or the undo
+  affordance must say it is canvas-only; plus the round-2 frontend minors: single
+  startup generate, a generate fetch timeout that un-wedges the toolbar, and
+  draft persistence that survives a half-typed Advanced JSON edit.
 - Exit: fresh clone → run script → an architect gets best-quality output and can find
   every capability without reading source.
 
