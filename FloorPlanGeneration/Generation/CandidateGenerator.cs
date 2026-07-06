@@ -1658,7 +1658,12 @@ namespace FloorPlanGeneration.Generation
             matrices.Angle = ZeroMatrix(matrices.NodeOrder.Count, matrices.NodeOrder.Count);
             matrices.Incidence = ZeroMatrix(matrices.NodeOrder.Count, matrices.HyperedgeOrder.Count);
 
-            Dictionary<string, HypergraphNode> nodes = hypergraph.Nodes.ToDictionary(n => n.Id, StringComparer.OrdinalIgnoreCase);
+            // A user-provided fixed-element id may legally collide with a
+            // generated node id (e.g. "corridor-1"); first-wins instead of the
+            // ToDictionary throw that used to kill the whole run.
+            Dictionary<string, HypergraphNode> nodes = hypergraph.Nodes
+                .GroupBy(n => n.Id, StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(group => group.Key, group => group.First(), StringComparer.OrdinalIgnoreCase);
             foreach (Hyperedge edge in hypergraph.Hyperedges)
             {
                 if (edge.Kind == "subdivision")

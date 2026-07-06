@@ -15,25 +15,49 @@ namespace FloorPlanGeneration
     /// </summary>
     public sealed class FloorPlanEngine
     {
+        /// <summary>
+        /// Optional host hook: receives the raw exception the public API just
+        /// swallowed, so a host that can log gets the full stack trace while the
+        /// JSON contract itself only ever carries bounded, generic text.
+        /// </summary>
+        public Action<Exception> OnUnexpectedException { get; set; }
+
+        /// <summary>
+        /// Reduces an exception to its type name plus the first message line,
+        /// capped at 160 characters — enough to identify the failure class in
+        /// diagnostics without dumping stack traces or multi-line internals
+        /// into the JSON contract.
+        /// </summary>
+        internal static string DescribeUnexpectedException(Exception ex)
+        {
+            if (ex == null)
+            {
+                return "unknown";
+            }
+
+            string message = ex.Message ?? string.Empty;
+            int lineBreak = message.IndexOfAny(new[] { '\r', '\n' });
+            string firstLine = (lineBreak >= 0 ? message.Substring(0, lineBreak) : message).Trim();
+            if (firstLine.Length > 160)
+            {
+                firstLine = firstLine.Substring(0, 160);
+            }
+
+            return firstLine.Length > 0 ? ex.GetType().FullName + ": " + firstLine : ex.GetType().FullName;
+        }
+
         public EngineOutput Generate(EngineInput input)
         {
             try
             {
                 return GenerateCore(input);
             }
-            catch (Exception)
+            catch (Exception ex)
             {
-                return new EngineOutput
-                {
-                    ProjectId = ResolveProjectId(input),
-                    Status = "failed",
-                    Diagnostics = new List<Diagnostic>
-                    {
-                        Diagnostic.Error(
-                            "engine.exception",
-                            "Floor plan generation failed unexpectedly. Review the input contract and try again.")
-                    }
-                };
+                return UnexpectedFailureOutput(
+                    input,
+                    ex,
+                    "Floor plan generation failed unexpectedly. Review the input contract and try again.");
             }
         }
 
@@ -48,19 +72,45 @@ namespace FloorPlanGeneration
             {
                 return ValidateCore(input);
             }
+            catch (Exception ex)
+            {
+                return UnexpectedFailureOutput(
+                    input,
+                    ex,
+                    "Floor plan validation failed unexpectedly. Review the input contract and try again.");
+            }
+        }
+
+        private EngineOutput UnexpectedFailureOutput(EngineInput input, Exception ex, string message)
+        {
+            NotifyUnexpectedException(ex);
+            return new EngineOutput
+            {
+                ProjectId = ResolveProjectId(input),
+                Status = "failed",
+                Diagnostics = new List<Diagnostic>
+                {
+                    Diagnostic.Error("engine.exception", message),
+                    Diagnostic.Error("engine.exception_detail", DescribeUnexpectedException(ex))
+                }
+            };
+        }
+
+        private void NotifyUnexpectedException(Exception ex)
+        {
+            Action<Exception> callback = OnUnexpectedException;
+            if (callback == null)
+            {
+                return;
+            }
+
+            try
+            {
+                callback(ex);
+            }
             catch (Exception)
             {
-                return new EngineOutput
-                {
-                    ProjectId = ResolveProjectId(input),
-                    Status = "failed",
-                    Diagnostics = new List<Diagnostic>
-                    {
-                        Diagnostic.Error(
-                            "engine.exception",
-                            "Floor plan validation failed unexpectedly. Review the input contract and try again.")
-                    }
-                };
+                // A host logging hook must never mask the engine's own failure report.
             }
         }
 

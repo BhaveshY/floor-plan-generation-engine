@@ -81,6 +81,7 @@ namespace FloorPlanGeneration.Validation
                 return;
             }
 
+            HashSet<string> seenIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (FixedElementInput fixedElement in fixedElements)
             {
                 if (fixedElement == null)
@@ -92,6 +93,14 @@ namespace FloorPlanGeneration.Validation
                 if (string.IsNullOrWhiteSpace(fixedElement.Id))
                 {
                     diagnostics.Add(Diagnostic.Warning("input.default_fixed_element_id", "Fixed element id was omitted; a generated id will be used."));
+                }
+                else if (!seenIds.Add(fixedElement.Id.Trim()))
+                {
+                    string duplicateId = fixedElement.Id.Trim();
+                    diagnostics.Add(Diagnostic.Error(
+                        "input.duplicate_element_id",
+                        "Fixed element id '" + duplicateId + "' is used more than once; element ids must be unique.",
+                        duplicateId));
                 }
 
                 ValidatePolygonContract(fixedElement.Polygon, "input.fixed_element_too_few_points", diagnostics);

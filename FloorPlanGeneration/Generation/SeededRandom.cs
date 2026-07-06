@@ -24,7 +24,12 @@ namespace FloorPlanGeneration.Generation
                 return minInclusive;
             }
 
-            return minInclusive + (int)Math.Floor(NextDouble() * (maxExclusive - minInclusive));
+            int range = maxExclusive - minInclusive;
+            int offset = (int)Math.Floor(NextDouble() * range);
+            // NextDouble lands exactly on 1.0 when the LCG state hits
+            // uint.MaxValue; unclamped, that draw would return the exclusive
+            // bound itself and crash any caller using the result as an index.
+            return offset >= range ? maxExclusive - 1 : minInclusive + offset;
         }
 
         public double Range(double min, double max)

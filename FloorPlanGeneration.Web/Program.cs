@@ -11,9 +11,12 @@ using FloorPlanGeneration.Web;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 const int MaxGenerateRequestBodyKilobytes = 256;
 const long MaxGenerateRequestBodyBytes = MaxGenerateRequestBodyKilobytes * 1024L;
+const int MaxPromptRequestBodyKilobytes = 16;
+const long MaxPromptRequestBodyBytes = MaxPromptRequestBodyKilobytes * 1024L;
 const int RequestReadBufferBytes = 16 * 1024;
 
 Dictionary<string, string> samples = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
@@ -49,11 +52,7 @@ app.Use(async (context, next) =>
     context.Response.OnStarting(() =>
     {
         ApplyBrowserSecurityHeaders(context.Response);
-
-        if (ShouldDisableResponseCache(context.Request.Path))
-        {
-            DisableResponseCache(context.Response);
-        }
+        ApplyResponseCachePolicy(context.Request.Path, context.Response);
 
         return System.Threading.Tasks.Task.CompletedTask;
     });
@@ -65,17 +64,38 @@ app.UseStaticFiles(new StaticFileOptions
 {
     OnPrepareResponse = context =>
     {
-        DisableResponseCache(context.Context.Response);
+        ApplyResponseCachePolicy(context.Context.Request.Path, context.Context.Response);
     }
 });
 
-app.MapGet("/api/health", () => Results.Json(new
+// Health probes the bundled artifacts instead of hardcoding ok=true, so
+// automation notices a broken deployment before the first real request.
+app.MapGet("/api/health", async () =>
 {
-    ok = true,
-    engine = "FloorPlanGeneration",
-    schemaVersion = "1.2",
-    samples = samples.Keys.OrderBy(k => k, StringComparer.OrdinalIgnoreCase)
-}));
+    bool samplesOk = true;
+    foreach (string fileName in samples.Values)
+    {
+        string samplePath = Path.Combine("samples", "floor-plan-generation", fileName);
+        samplesOk = samplesOk && await ReadArtifactOrNullAsync(samplePath) != null;
+    }
+
+    bool schemasOk =
+        await ReadArtifactOrNullAsync(Path.Combine("schemas", "floor-plan-engine-input.schema.json")) != null &&
+        await ReadArtifactOrNullAsync(Path.Combine("schemas", "floor-plan-engine-output.schema.json")) != null;
+
+    return Results.Json(new
+    {
+        ok = samplesOk && schemasOk,
+        engine = "FloorPlanGeneration",
+        schemaVersion = "1.2",
+        samples = samples.Keys.OrderBy(k => k, StringComparer.OrdinalIgnoreCase),
+        artifacts = new
+        {
+            samples = samplesOk ? "ok" : "missing",
+            schemas = schemasOk ? "ok" : "missing"
+        }
+    });
+});
 
 app.MapGet("/api/manifest", () => Results.Json(new
 {
@@ -133,7 +153,8 @@ app.MapGet("/api/manifest", () => Results.Json(new
     {
         variantsMin = 1,
         variantsMax = 20,
-        requestBodyMaxKb = MaxGenerateRequestBodyKilobytes
+        requestBodyMaxKb = MaxGenerateRequestBodyKilobytes,
+        promptBodyMaxKb = MaxPromptRequestBodyKilobytes
     },
     automationNotes = new[]
     {
@@ -157,9 +178,10 @@ app.MapGet("/api/samples", () =>
     return Results.Json(result);
 });
 
-app.MapGet("/api/samples/{name}", (string name) =>
+app.MapGet("/api/samples/{name}", async (string name) =>
 {
-    if (!TryReadSample(name, samples, out string json))
+    string json = await ReadSampleOrNullAsync(name, samples);
+    if (json == null)
     {
         return SampleNotFoundResult();
     }
@@ -185,7 +207,7 @@ app.MapGet("/api/fonts", () =>
     return Results.Json(new { files });
 });
 
-app.MapGet("/api/schemas/{kind}", (string kind) =>
+app.MapGet("/api/schemas/{kind}", async (string kind) =>
 {
     string fileName;
     if (string.Equals(kind, "input", StringComparison.OrdinalIgnoreCase))
@@ -201,7 +223,8 @@ app.MapGet("/api/schemas/{kind}", (string kind) =>
         return Results.BadRequest(new { error = "invalid_schema_kind", message = "Use 'input' or 'output'." });
     }
 
-    if (!TryReadArtifact(Path.Combine("schemas", fileName), out string json))
+    string json = await ReadArtifactOrNullAsync(Path.Combine("schemas", fileName));
+    if (json == null)
     {
         return Results.NotFound(new { error = "schema_not_found", message = fileName + " was not found." });
     }
@@ -209,30 +232,43 @@ app.MapGet("/api/schemas/{kind}", (string kind) =>
     return Results.Content(json, "application/json");
 });
 
-BriefIntentService briefIntentService = new BriefIntentService();
+BriefIntentService briefIntentService = new BriefIntentService(
+    message => app.Logger.LogWarning("{BriefCliDiagnostic}", message));
 
 app.MapGet("/api/prompt/status", () => Results.Json(briefIntentService.Status()));
 
 app.MapPost("/api/prompt/parse", async (HttpRequest httpRequest) =>
 {
+    string correlationId = httpRequest.HttpContext.TraceIdentifier;
     if (!IsJsonRequest(httpRequest))
     {
-        return UnsupportedMediaTypeResult();
+        return UnsupportedMediaTypeResult(correlationId);
     }
 
     BriefParseRequest request;
     try
     {
-        request = await JsonSerializer.DeserializeAsync<BriefParseRequest>(httpRequest.Body, EngineJsonOptions());
+        request = await ReadBoundedJsonBodyAsync<BriefParseRequest>(httpRequest, MaxPromptRequestBodyBytes);
+    }
+    catch (PayloadTooLargeException)
+    {
+        return PayloadTooLargeResult(
+            correlationId,
+            "Brief parse requests must be " + MaxPromptRequestBodyKilobytes + " KB or smaller.");
     }
     catch (Exception ex) when (ex is ArgumentException || ex is JsonException || ex is IOException)
     {
-        return InvalidRequestResult();
+        return InvalidRequestResult(correlationId);
     }
 
     if (request == null || string.IsNullOrWhiteSpace(request.Brief))
     {
-        return Results.BadRequest(new { error = "empty_brief", message = "Provide a non-empty brief string." });
+        return Results.BadRequest(new
+        {
+            error = "empty_brief",
+            message = "Provide a non-empty brief string.",
+            correlationId
+        });
     }
 
     BriefParseOutcome outcome = await briefIntentService.ParseAsync(request.Brief, request.Provider, httpRequest.HttpContext.RequestAborted);
@@ -241,51 +277,72 @@ app.MapPost("/api/prompt/parse", async (HttpRequest httpRequest) =>
 
 app.MapPost("/api/generate", async (HttpRequest httpRequest) =>
 {
+    string correlationId = httpRequest.HttpContext.TraceIdentifier;
     if (!IsJsonRequest(httpRequest))
     {
-        return UnsupportedMediaTypeResult();
+        return UnsupportedMediaTypeResult(correlationId);
     }
 
     GenerationRequest request;
     try
     {
-        request = await ReadGenerationRequestAsync(httpRequest);
+        request = await ReadBoundedJsonBodyAsync<GenerationRequest>(httpRequest, MaxGenerateRequestBodyBytes);
+        if (request == null)
+        {
+            throw new ArgumentException("Request body is required.");
+        }
     }
     catch (PayloadTooLargeException)
     {
-        return PayloadTooLargeResult();
+        return PayloadTooLargeResult(
+            correlationId,
+            "Generation requests must be " + MaxGenerateRequestBodyKilobytes + " KB or smaller.");
     }
     catch (Exception ex) when (ex is ArgumentException || ex is JsonException || ex is IOException)
     {
-        return InvalidRequestResult();
+        return InvalidRequestResult(correlationId);
     }
 
     EngineInput input;
     try
     {
-        input = ResolveInput(request, samples);
+        input = await ResolveInputAsync(request, samples);
         ApplyOverrides(input, request);
     }
     catch (Exception ex) when (ex is ArgumentException || ex is JsonException || ex is FileNotFoundException)
     {
-        return InvalidInputResult();
+        return InvalidInputResult(correlationId);
     }
 
     EngineOutput output;
     try
     {
         FloorPlanEngine engine = new FloorPlanEngine();
-        output = request != null && request.ValidateOnly
+        // The engine swallows unexpected exceptions by contract; this hook is
+        // the only place the full stack trace survives, keyed to the id the
+        // client received so a report can be matched to the log line.
+        engine.OnUnexpectedException = ex => app.Logger.LogError(
+            ex, "Engine failure [{CorrelationId}]", correlationId);
+        output = request.ValidateOnly
             ? engine.Validate(input)
             : engine.Generate(input);
     }
-    catch (Exception)
+    catch (Exception ex)
     {
-        return GenerationFailedResult();
+        app.Logger.LogError(ex, "Generation failed outside the engine [{CorrelationId}]", correlationId);
+        return GenerationFailedResult(correlationId);
     }
 
-    return Results.Json(BuildResponse(output, request != null && request.ValidateOnly));
+    return Results.Json(BuildResponse(output, request.ValidateOnly));
 });
+
+// Unknown API paths return a JSON 404 instead of the HTML shell, so automation
+// gets a parseable error rather than a 200 full of markup.
+app.Map("/api/{**rest}", () => Results.Json(new
+{
+    error = "unknown_endpoint",
+    message = "No API endpoint matches this path. GET /api/manifest lists the available endpoints."
+}, statusCode: StatusCodes.Status404NotFound));
 
 app.MapFallbackToFile("index.html");
 
@@ -297,9 +354,28 @@ static bool ShouldDisableResponseCache(PathString path)
     return value.Length == 0
         || value == "/"
         || value.StartsWith("/api/", StringComparison.OrdinalIgnoreCase)
-        || value.EndsWith(".html", StringComparison.OrdinalIgnoreCase)
-        || value.EndsWith(".css", StringComparison.OrdinalIgnoreCase)
-        || value.EndsWith(".js", StringComparison.OrdinalIgnoreCase);
+        || value.EndsWith(".html", StringComparison.OrdinalIgnoreCase);
+}
+
+static void ApplyResponseCachePolicy(PathString path, HttpResponse response)
+{
+    string value = path.Value ?? string.Empty;
+    if (value.StartsWith("/vendor/", StringComparison.OrdinalIgnoreCase))
+    {
+        // Vendor libraries only ever change via a file swap; let them cache hard.
+        response.Headers.CacheControl = "public, max-age=31536000, immutable";
+        return;
+    }
+
+    if (ShouldDisableResponseCache(path))
+    {
+        DisableResponseCache(response);
+        return;
+    }
+
+    // App assets are version-busted with ?v= query strings, so a day of
+    // caching keeps reloads fast without ever pinning a stale bundle.
+    response.Headers.CacheControl = "public, max-age=86400";
 }
 
 static void DisableResponseCache(HttpResponse response)
@@ -346,10 +422,10 @@ static bool IsJsonRequest(HttpRequest httpRequest)
         || mediaType.EndsWith("+json", StringComparison.OrdinalIgnoreCase);
 }
 
-static async Task<GenerationRequest> ReadGenerationRequestAsync(HttpRequest httpRequest)
+static async Task<T> ReadBoundedJsonBodyAsync<T>(HttpRequest httpRequest, long maxBytes)
 {
     if (httpRequest.ContentLength.HasValue
-        && httpRequest.ContentLength.Value > MaxGenerateRequestBodyBytes)
+        && httpRequest.ContentLength.Value > maxBytes)
     {
         throw new PayloadTooLargeException();
     }
@@ -364,7 +440,7 @@ static async Task<GenerationRequest> ReadGenerationRequestAsync(HttpRequest http
             break;
         }
 
-        if (body.Length + bytesRead > MaxGenerateRequestBodyBytes)
+        if (body.Length + bytesRead > maxBytes)
         {
             throw new PayloadTooLargeException();
         }
@@ -373,50 +449,46 @@ static async Task<GenerationRequest> ReadGenerationRequestAsync(HttpRequest http
     }
 
     body.Position = 0;
-    GenerationRequest request = await JsonSerializer.DeserializeAsync<GenerationRequest>(
-        body,
-        EngineJsonOptions());
-    if (request == null)
-    {
-        throw new ArgumentException("Request body is required.");
-    }
-
-    return request;
+    return await JsonSerializer.DeserializeAsync<T>(body, EngineJsonOptions());
 }
 
-static IResult PayloadTooLargeResult()
+static IResult PayloadTooLargeResult(string correlationId, string message)
 {
     return Results.Json(new
     {
         error = "payload_too_large",
-        message = "Generation requests must be 256 KB or smaller."
+        message,
+        correlationId
     }, statusCode: StatusCodes.Status413PayloadTooLarge);
 }
 
-static IResult UnsupportedMediaTypeResult()
+static IResult UnsupportedMediaTypeResult(string correlationId)
 {
     return Results.Json(new
     {
         error = "unsupported_media_type",
-        message = "Generation requests must use Content-Type: application/json."
+        message = "Requests must use Content-Type: application/json.",
+        correlationId
     }, statusCode: StatusCodes.Status415UnsupportedMediaType);
 }
 
-static IResult InvalidRequestResult()
+static IResult InvalidRequestResult(string correlationId)
 {
     return Results.BadRequest(new
     {
         error = "invalid_request",
-        message = "Request JSON could not be bound. Check property names and the expected body shape."
+        message = "Request JSON could not be bound. Check property names and the expected body shape.",
+        correlationId
     });
 }
 
-static IResult InvalidInputResult()
+static IResult InvalidInputResult(string correlationId)
 {
     return Results.BadRequest(new
     {
         error = "invalid_input",
-        message = "Input could not be resolved. Use a known sample or provide a valid input object."
+        message = "Input could not be resolved. Use a known sample or provide a valid input object.",
+        correlationId
     });
 }
 
@@ -429,16 +501,17 @@ static IResult SampleNotFoundResult()
     });
 }
 
-static IResult GenerationFailedResult()
+static IResult GenerationFailedResult(string correlationId)
 {
     return Results.Json(new
     {
         error = "generation_failed",
-        message = "The engine could not complete this request. Review diagnostics or adjust the input."
+        message = "The engine could not complete this request. Review diagnostics or adjust the input.",
+        correlationId
     }, statusCode: StatusCodes.Status500InternalServerError);
 }
 
-static EngineInput ResolveInput(GenerationRequest request, Dictionary<string, string> samples)
+static async Task<EngineInput> ResolveInputAsync(GenerationRequest request, Dictionary<string, string> samples)
 {
     if (request == null)
     {
@@ -455,7 +528,8 @@ static EngineInput ResolveInput(GenerationRequest request, Dictionary<string, st
     JsonSerializerOptions options = EngineJsonOptions();
     if (hasSample)
     {
-        if (!TryReadSample(request.SampleName, samples, out string sampleJson))
+        string sampleJson = await ReadSampleOrNullAsync(request.SampleName, samples);
+        if (sampleJson == null)
         {
             throw new ArgumentException("Unknown sample '" + request.SampleName + "'.");
         }
@@ -522,31 +596,36 @@ static object BuildResponse(EngineOutput output, bool validateOnly)
     };
 }
 
-static bool TryReadSample(string sampleName, Dictionary<string, string> samples, out string json)
+static async Task<string> ReadSampleOrNullAsync(string sampleName, Dictionary<string, string> samples)
 {
-    json = string.Empty;
     if (!samples.TryGetValue(sampleName ?? string.Empty, out string fileName))
     {
-        return false;
+        return null;
     }
 
-    return TryReadArtifact(Path.Combine("samples", "floor-plan-generation", fileName), out json);
+    return await ReadArtifactOrNullAsync(Path.Combine("samples", "floor-plan-generation", fileName));
 }
 
-static bool TryReadArtifact(string relativePath, out string text)
+static async Task<string> ReadArtifactOrNullAsync(string relativePath)
 {
-    text = string.Empty;
     foreach (string root in ArtifactSearchRoots())
     {
         string candidate = Path.Combine(root, relativePath);
-        if (File.Exists(candidate))
+        try
         {
-            text = File.ReadAllText(candidate);
-            return true;
+            if (File.Exists(candidate))
+            {
+                return await File.ReadAllTextAsync(candidate);
+            }
+        }
+        catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+        {
+            // A locked or unreadable copy in one search root must not 500 the
+            // request when a later root still holds a readable artifact.
         }
     }
 
-    return false;
+    return null;
 }
 
 static IEnumerable<string> ArtifactSearchRoots()
@@ -601,15 +680,7 @@ static string SampleDescription(string sampleName)
 
 static JsonSerializerOptions EngineJsonOptions()
 {
-    JsonSerializerOptions options = new JsonSerializerOptions
-    {
-        PropertyNameCaseInsensitive = true,
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-        DictionaryKeyPolicy = JsonNamingPolicy.CamelCase,
-        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
-        WriteIndented = true
-    };
-    return options;
+    return Program.SharedEngineJsonOptions;
 }
 
 static void ConfigureJson(JsonSerializerOptions options)
@@ -636,4 +707,20 @@ public sealed class PayloadTooLargeException : Exception
 
 public partial class Program
 {
+    // One shared instance: JsonSerializerOptions caches its type metadata, so a
+    // fresh allocation per call would rebuild that cache on every request.
+    internal static readonly JsonSerializerOptions SharedEngineJsonOptions = CreateEngineJsonOptions();
+
+    private static JsonSerializerOptions CreateEngineJsonOptions()
+    {
+        JsonSerializerOptions options = new JsonSerializerOptions
+        {
+            PropertyNameCaseInsensitive = true,
+            PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+            DictionaryKeyPolicy = JsonNamingPolicy.CamelCase,
+            UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
+            WriteIndented = true
+        };
+        return options;
+    }
 }

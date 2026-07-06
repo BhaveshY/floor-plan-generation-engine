@@ -133,6 +133,28 @@ namespace FloorPlanGeneration.Tests
                 engine,
                 StringComparison.Ordinal);
             Assert.DoesNotContain("failed unexpectedly: \" + ex.Message", engine, StringComparison.Ordinal);
+
+            // WS-2: alongside the generic message, both catch blocks route
+            // through the shared failure path that emits a bounded, typed detail
+            // diagnostic and offers the raw exception to an optional host logging
+            // hook — failures become reproducible from the log without the
+            // contract carrying machine-specific text.
+            Assert.Contains("\"engine.exception_detail\"", engine, StringComparison.Ordinal);
+            Assert.Equal(2, CountOccurrences(engine, "return UnexpectedFailureOutput("));
+            Assert.Contains("OnUnexpectedException", engine, StringComparison.Ordinal);
+        }
+
+        private static int CountOccurrences(string text, string token)
+        {
+            int count = 0;
+            int index = text.IndexOf(token, StringComparison.Ordinal);
+            while (index >= 0)
+            {
+                count++;
+                index = text.IndexOf(token, index + token.Length, StringComparison.Ordinal);
+            }
+
+            return count;
         }
 
         [Fact]
@@ -901,7 +923,9 @@ namespace FloorPlanGeneration.Tests
         {
             string program = File.ReadAllText(Path.Combine(RepositoryRoot(), "FloorPlanGeneration.Web", "Program.cs"));
 
-            Assert.Contains("GenerationFailedResult()", program, StringComparison.Ordinal);
+            // WS-2: the failure result carries a correlation id (for log lookup)
+            // but still never any raw exception text.
+            Assert.Contains("GenerationFailedResult(correlationId)", program, StringComparison.Ordinal);
             Assert.Contains("The engine could not complete this request. Review diagnostics or adjust the input.", program, StringComparison.Ordinal);
             Assert.DoesNotContain("The engine could not complete this request. \" + ex.Message", program, StringComparison.Ordinal);
         }

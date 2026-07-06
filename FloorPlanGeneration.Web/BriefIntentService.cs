@@ -69,6 +69,20 @@ namespace FloorPlanGeneration.Web
         // and this keeps a misbehaving client from forking a process per request.
         private static readonly SemaphoreSlim Gate = new SemaphoreSlim(1, 1);
 
+        // Optional host log sink: CLI failures (exit codes, stderr) land here so
+        // a failed parse is diagnosable from the server log alone.
+        private readonly Action<string> _diagnosticLog;
+
+        public BriefIntentService()
+            : this(null)
+        {
+        }
+
+        public BriefIntentService(Action<string> diagnosticLog)
+        {
+            _diagnosticLog = diagnosticLog;
+        }
+
         private readonly object _probeLock = new object();
         private bool _probed;
         private readonly Dictionary<string, string> _cliPaths = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -397,15 +411,22 @@ namespace FloorPlanGeneration.Web
 
             try
             {
-                await process.StandardInput.WriteAsync(prompt);
-                process.StandardInput.Close();
+                // Readers must start before the prompt write: if the child fills
+                // its output pipe while we are still writing stdin, both sides
+                // block forever. The kill registration frees any await the token
+                // cannot reach directly.
                 Task<string> stdoutTask = process.StandardOutput.ReadToEndAsync();
                 Task<string> stderrTask = process.StandardError.ReadToEndAsync();
+                using CancellationTokenRegistration killOnTimeout = timeout.Token.Register(() => TryKill(process));
+                await process.StandardInput.WriteAsync(prompt.AsMemory(), timeout.Token);
+                process.StandardInput.Close();
                 await process.WaitForExitAsync(timeout.Token);
                 string stdout = await stdoutTask;
-                await stderrTask;
+                string stderr = await stderrTask;
                 if (process.ExitCode != 0)
                 {
+                    LogDiagnostic("Brief CLI '" + provider + "' exited with code " + process.ExitCode
+                        + ". stderr: " + Truncate(stderr, 1024));
                     return null;
                 }
 
@@ -421,6 +442,19 @@ namespace FloorPlanGeneration.Web
 
                 return string.IsNullOrWhiteSpace(stdout) ? null : UnwrapCliEnvelope(stdout);
             }
+            catch (IOException ex)
+            {
+                // A dying CLI can break the stdin pipe mid-write; that is a
+                // failed parse, not a server fault.
+                LogDiagnostic("Brief CLI '" + provider + "' pipe failed: " + ex.Message);
+                TryKill(process);
+                if (lastMessagePath != null)
+                {
+                    TryDelete(lastMessagePath);
+                }
+
+                return null;
+            }
             catch (OperationCanceledException)
             {
                 TryKill(process);
@@ -431,6 +465,30 @@ namespace FloorPlanGeneration.Web
 
                 throw;
             }
+        }
+
+        private void LogDiagnostic(string message)
+        {
+            Action<string> log = _diagnosticLog;
+            if (log == null)
+            {
+                return;
+            }
+
+            try
+            {
+                log(message);
+            }
+            catch (Exception)
+            {
+                // The log sink must never turn a diagnosable failure into a crash.
+            }
+        }
+
+        private static string Truncate(string value, int maxLength)
+        {
+            string text = (value ?? string.Empty).Trim();
+            return text.Length <= maxLength ? text : text.Substring(0, maxLength);
         }
 
         private static void TryDelete(string path)
