@@ -5,11 +5,13 @@
   lastPreviewResponse: null,
   selectedVariantId: "",
   viewMode: "plan",
+  reviewTab: "summary",
   zoom: 1,
   panX: 0,
   panY: 0,
   canvasTool: "select",
   gridVisible: false,
+  graphVisible: false,
   isFullscreen: false,
   spaceHeld: false,
   panDrag: null,
@@ -58,6 +60,11 @@ const aiProviderKey = "floor-engine-web-ai-provider";
 // wall/door overrides) are exactly the bent-wall artifacts they would re-create.
 const geometryEditsVersion = 3;
 const unitTypes = ["studio", "one_bed", "two_bed"];
+const staedtebauTypeDefaults = {
+  "1z": { minFacadeWidth: 3.5, minArea: 23, targetArea: 26, maxArea: 30 },
+  "2z": { minFacadeWidth: 5, minArea: 35, targetArea: 45, maxArea: 55 },
+  "3z": { minFacadeWidth: 6.25, minArea: 55, targetArea: 70, maxArea: 85 }
+};
 // Hard ceiling (in model metres) for any plan label so a bad data value can
 // never render the meter-tall SVG text overlays that this canvas used to show.
 const maxPlanLabelFontSize = 0.85;
@@ -81,6 +88,7 @@ const els = {
   promptUnderstood: document.getElementById("promptUnderstood"),
   floorWidth: document.getElementById("floorWidth"),
   floorDepth: document.getElementById("floorDepth"),
+  layoutModeSelect: document.getElementById("layoutModeSelect"),
   coreX: document.getElementById("coreX"),
   coreY: document.getElementById("coreY"),
   coreWidth: document.getElementById("coreWidth"),
@@ -96,13 +104,21 @@ const els = {
   usePortfolioPriors: document.getElementById("usePortfolioPriors"),
   recommendVariant: document.getElementById("recommendVariant"),
   critiqueVariants: document.getElementById("critiqueVariants"),
+  staedtebauFieldset: document.getElementById("staedtebauFieldset"),
+  staedtebauTypeRows: document.getElementById("staedtebauTypeRows"),
+  rulesFieldset: document.getElementById("rulesFieldset"),
+  facadeGrid: document.getElementById("facadeGrid"),
+  facadeThickness: document.getElementById("facadeThickness"),
+  northMix: document.getElementById("northMix"),
+  southMix: document.getElementById("southMix"),
+  corridorAfterBathroom: document.getElementById("corridorAfterBathroom"),
+  partyWallThickness: document.getElementById("partyWallThickness"),
   variantInput: document.getElementById("variantInput"),
   seedInput: document.getElementById("seedInput"),
   inputEditor: document.getElementById("inputEditor"),
   runStatus: document.getElementById("runStatus"),
   resultSubtitle: document.getElementById("resultSubtitle"),
   planSubtitle: document.getElementById("planSubtitle"),
-  scheduleSubtitle: document.getElementById("scheduleSubtitle"),
   loadSampleBtn: document.getElementById("loadSampleBtn"),
   validateBtn: document.getElementById("validateBtn"),
   generateBtn: document.getElementById("generateBtn"),
@@ -131,15 +147,17 @@ const els = {
   selectionInspector: document.getElementById("selectionInspector"),
   roomScheduleList: document.getElementById("roomScheduleList"),
   diagnosticList: document.getElementById("diagnosticList"),
+  areaSummary: document.getElementById("areaSummary"),
   validationList: document.getElementById("validationList"),
   unitSchedule: document.getElementById("unitSchedule"),
   outputJson: document.getElementById("outputJson"),
   cliCommand: document.getElementById("cliCommand"),
   exportSummary: document.getElementById("exportSummary"),
-  hypergraphPreview: document.getElementById("hypergraphPreview"),
   copyOutputBtn: document.getElementById("copyOutputBtn"),
   downloadOutputBtn: document.getElementById("downloadOutputBtn"),
   exportCardGrid: document.querySelector(".export-card-grid"),
+  reviewTabs: Array.from(document.querySelectorAll("[data-review-tab]")),
+  reviewPanels: Array.from(document.querySelectorAll("[data-review-panel]")),
   modeButtons: Array.from(document.querySelectorAll("[data-view-mode]")),
   canvasButtons: Array.from(document.querySelectorAll("[data-canvas-action]")),
   topNavLinks: Array.from(document.querySelectorAll(".top-nav a")),
@@ -162,10 +180,6 @@ async function init() {
     if (!restoreDraft()) {
       await loadSelectedSample(false);
     }
-    // Open straight onto a generated plan instead of a bare input outline.
-    if (state.input && !state.response) {
-      runEngine(false);
-    }
   } catch (error) {
     els.sampleSelect.innerHTML = '<option value="">Manual input</option>';
     setInput(ensureInputShape({ project: { id: "manual-project", name: "Manual Floor Plan" } }));
@@ -174,7 +188,9 @@ async function init() {
     return;
   }
   renderAll();
-  await runEngine(false);
+  if (state.input && !state.response) {
+    await runEngine(false);
+  }
   scrollToHashTarget(window.location.hash, true);
 }
 
@@ -218,6 +234,7 @@ function bindEvents() {
   els.exportCardGrid.addEventListener("click", handleExportAction);
   els.modeButtons.forEach((button) => button.addEventListener("click", () => setViewMode(button.dataset.viewMode)));
   els.canvasButtons.forEach((button) => button.addEventListener("click", () => handleCanvasAction(button.dataset.canvasAction)));
+  els.reviewTabs.forEach((button) => button.addEventListener("click", () => setReviewTab(button.dataset.reviewTab)));
   // Camera mode switches must run synchronously when the viewer is already
   // loaded: requestPointerLock only works inside the user's click gesture.
   if (els.viewerOrbitBtn) {
@@ -236,16 +253,6 @@ function bindEvents() {
   const topNav = document.querySelector(".top-nav");
   if (topNav) {
     topNav.addEventListener("click", (event) => {
-      const action = event.target.closest ? event.target.closest("[data-nav]") : null;
-      if (action) {
-        event.preventDefault();
-        handleTopNavAction(action.dataset.nav);
-      }
-    });
-    topNav.addEventListener("keydown", (event) => {
-      if (event.key !== "Enter" && event.key !== " ") {
-        return;
-      }
       const action = event.target.closest ? event.target.closest("[data-nav]") : null;
       if (action) {
         event.preventDefault();
@@ -459,6 +466,15 @@ function handleSetupInput(event) {
   // user input — programmatic form sync sets state.syncing and returns above.)
   state.redoStack = [];
   syncInputFromForm();
+  if (event && event.target === els.layoutModeSelect) {
+    const mode = els.layoutModeSelect.value;
+    const unitMixFieldset = document.getElementById("unitMixFieldset");
+    if (unitMixFieldset) { unitMixFieldset.hidden = mode === "single_dwelling" || mode === "staedtebau_v2"; }
+    if (els.staedtebauFieldset) { els.staedtebauFieldset.hidden = mode !== "staedtebau_v2"; }
+    if (els.rulesFieldset) { els.rulesFieldset.hidden = mode === "staedtebau_v2"; }
+    const coreFieldset = document.getElementById("coreFieldset");
+    if (coreFieldset) { coreFieldset.hidden = mode === "single_dwelling"; }
+  }
   setEditorFromInput(state.input);
   saveDraft();
   markInputDirty("Updating plan", 650);
@@ -496,6 +512,7 @@ function syncFormFromInput(input) {
     const settings = input.generationSettings || {};
     const rules = input.rules || {};
     const project = input.project || {};
+    const staedtebau = input.staedtebau || {};
 
     els.projectName.value = (typeof state.brief === "string" && state.brief.length) ? state.brief : (project.name || "");
     els.floorWidth.value = fieldNumber(floorBounds ? floorBounds.width : 42);
@@ -503,10 +520,14 @@ function syncFormFromInput(input) {
     // A dwelling has no building core and no unit mix: hiding those sections
     // keeps the panel honest instead of showing stale, ignored values.
     const dwellingDocument = isDwellingInput(input);
+    const staedtebauDocument = isStaedtebauInput(input);
+    els.layoutModeSelect.value = settings.layoutMode || "multi_unit";
     const coreFieldset = document.getElementById("coreFieldset");
     if (coreFieldset) { coreFieldset.hidden = dwellingDocument; }
     const unitMixFieldset = document.getElementById("unitMixFieldset");
-    if (unitMixFieldset) { unitMixFieldset.hidden = dwellingDocument; }
+    if (unitMixFieldset) { unitMixFieldset.hidden = dwellingDocument || staedtebauDocument; }
+    if (els.staedtebauFieldset) { els.staedtebauFieldset.hidden = !staedtebauDocument; }
+    if (els.rulesFieldset) { els.rulesFieldset.hidden = staedtebauDocument; }
     els.coreX.value = fieldNumber(coreBounds ? coreBounds.minX : 18);
     els.coreY.value = fieldNumber(coreBounds ? coreBounds.minY : 8);
     els.coreWidth.value = fieldNumber(coreBounds ? coreBounds.width : 6);
@@ -526,6 +547,21 @@ function syncFormFromInput(input) {
     els.critiqueVariants.checked = settings.critiqueVariants === true;
     els.variantInput.value = settings.variantCount || 4;
     els.seedInput.value = Number.isFinite(Number(project.seed)) ? String(project.seed) : "1";
+    els.facadeGrid.value = fieldNumber(staedtebau.facadeGrid || 1.25);
+    els.facadeThickness.value = fieldNumber(staedtebau.facadeThickness || 0.4);
+    els.northMix.value = staedtebau.northMix || "";
+    els.southMix.value = staedtebau.southMix || "";
+    els.corridorAfterBathroom.value = fieldNumber(staedtebau.corridorAfterBathroom || 1.8);
+    els.partyWallThickness.value = fieldNumber(staedtebau.partyWallThickness || 0.1);
+
+    Object.keys(staedtebauTypeDefaults).forEach((type) => {
+      const row = els.staedtebauTypeRows.querySelector(`[data-staedtebau-type="${type}"]`);
+      const configured = (input.program.targetUnitTypes || []).find((target) => String(target.type).toLowerCase() === type);
+      const values = { ...staedtebauTypeDefaults[type], ...(configured || {}) };
+      ["minFacadeWidth", "minArea", "targetArea", "maxArea"].forEach((field) => {
+        row.querySelector(`[data-field="${field}"]`).value = fieldNumber(values[field]);
+      });
+    });
 
     unitTypes.forEach((type) => {
       const row = document.querySelector(`.mix-row[data-unit-type="${type}"]`);
@@ -555,7 +591,10 @@ function setOptInFlag(target, key, enabled) {
 function syncInputFromForm() {
   const input = ensureInputShape(state.input || {});
   const floorBounds = boundsOfPoints(input.floorplate.outer.points) || { minX: 0, minY: 0, width: 42, height: 22 };
+  const selectedMode = els.layoutModeSelect.value || input.generationSettings.layoutMode || "multi_unit";
+  input.generationSettings.layoutMode = selectedMode;
   const dwellingMode = isDwellingInput(input);
+  const staedtebauMode = isStaedtebauInput(input);
   // Typed values respect the same envelope the steppers and canvas drags
   // enforce — a hand-entered "5" must not slip a 5 m floorplate past the form.
   // A single dwelling is legitimately small, so its floor allows 4 m.
@@ -603,6 +642,16 @@ function syncInputFromForm() {
   input.generationSettings.timeLimitMilliseconds = input.generationSettings.timeLimitMilliseconds || 1000;
   input.generationSettings.weightedVariation = input.generationSettings.weightedVariation !== false;
   input.generationSettings.scoringWeights = input.generationSettings.scoringWeights || defaultScoringWeights();
+  input.staedtebau = {
+    ...(input.staedtebau || {}),
+    facadeGrid: clamp(readPositive(els.facadeGrid, 1.25), 0.25, 10),
+    facadeThickness: clamp(readPositive(els.facadeThickness, 0.4), 0.05, 5),
+    northMix: els.northMix.value.trim(),
+    southMix: els.southMix.value.trim(),
+    corridorWidth: input.rules.minCorridorWidth,
+    corridorAfterBathroom: clamp(readPositive(els.corridorAfterBathroom, 1.8), 0.05, 20),
+    partyWallThickness: clamp(readPositive(els.partyWallThickness, 0.1), 0.05, 1)
+  };
 
   // Advanced / experimental engine passes (P2-P5): corridor spine, drift-to-
   // margin and portfolio priors are rules; recommend and critique are output
@@ -624,7 +673,11 @@ function syncInputFromForm() {
     input.access.corridorCenterlines = input.access.corridorCenterlines || [];
   } else {
     applyCoreFromForm(input, width, depth);
-    input.program.targetUnitTypes = readUnitMixFromForm(input);
+    if (!staedtebauMode) {
+      input.program.targetUnitTypes = readUnitMixFromForm(input);
+    } else {
+      input.program.targetUnitTypes = readStaedtebauTypesFromForm();
+    }
   }
 
   if (!Array.isArray(input.program.roomTypes) || input.program.roomTypes.length === 0) {
@@ -699,6 +752,30 @@ function readUnitMixFromForm(input) {
       targetCount: prior.targetCount || 0,
       targetRatio: ratio,
       weight: prior.weight || (type === "two_bed" ? 0.8 : 1.0)
+    };
+  });
+}
+
+function readStaedtebauTypesFromForm() {
+  return Object.keys(staedtebauTypeDefaults).map((type) => {
+    const defaults = staedtebauTypeDefaults[type];
+    const row = els.staedtebauTypeRows.querySelector(`[data-staedtebau-type="${type}"]`);
+    const minArea = readPositive(row.querySelector('[data-field="minArea"]'), defaults.minArea);
+    const maxArea = Math.max(minArea, readPositive(row.querySelector('[data-field="maxArea"]'), defaults.maxArea));
+    const targetArea = clamp(
+      readPositive(row.querySelector('[data-field="targetArea"]'), defaults.targetArea),
+      minArea,
+      maxArea
+    );
+    return {
+      type,
+      minArea,
+      targetArea,
+      maxArea,
+      minFacadeWidth: readPositive(row.querySelector('[data-field="minFacadeWidth"]'), defaults.minFacadeWidth),
+      targetCount: 0,
+      targetRatio: 0,
+      weight: 1
     };
   });
 }
@@ -932,6 +1009,10 @@ const dwellingPresets = {
 
 function isDwellingInput(input) {
   return Boolean(input && input.generationSettings && input.generationSettings.layoutMode === "single_dwelling");
+}
+
+function isStaedtebauInput(input) {
+  return Boolean(input && input.generationSettings && input.generationSettings.layoutMode === "staedtebau_v2");
 }
 
 function buildSingleDwellingInput(intent) {
@@ -1522,8 +1603,8 @@ function renderAll() {
   renderMetrics(visualOutput);
   renderVariants(visualOutput);
   renderDiagnostics(output);
+  renderAreaSummary(visualOutput);
   renderExportSummary(output);
-  renderHypergraphPreview(visualOutput);
   renderSchedule(visualOutput);
   // Checks describe the plan on canvas (the kept preview), so a validate-only
   // run refreshes diagnostics above without wiping the panel below.
@@ -1537,6 +1618,55 @@ function renderAll() {
   els.outputJson.textContent = output ? JSON.stringify(output, null, 2) : "";
   els.cliCommand.textContent = buildCliCommand();
   updateExportActions(output);
+}
+
+function renderAreaSummary(output) {
+  if (!els.areaSummary) { return; }
+  const variant = selectedVariant(output);
+  const summary = variant ? variant.summary : null;
+  if (!summary) {
+    els.areaSummary.innerHTML = '<div class="empty-list">Available for Städtebau v2 variants.</div>';
+    return;
+  }
+  const percent = (value) => summary.externalGrossArea > 0 ? Number(value || 0) / summary.externalGrossArea * 100 : 0;
+  const types = (summary.unitTypes || []).map((item) => `
+    <article class="area-type-card">
+      <header><strong>${escapeHtml(shortUnitType(item.type))}</strong><span>${item.count} units</span></header>
+      <b>${formatNumber(item.grossArea, 1)} m²</b>
+      <small>
+        ${formatNumber(item.minFacadeWidth, 2)} m façade ·
+        ${formatNumber(item.minArea, 0)} / ${formatNumber(item.targetArea, 0)} / ${formatNumber(item.maxArea, 0)} m²
+      </small>
+    </article>
+  `).join("");
+  const clearArea = (summary.unitTypes || []).reduce((sum, item) => sum + Number(item.clearArea || 0), 0);
+  const notOccupied = Number(summary.innerUnoccupiedArea || 0) + Number(summary.otherUnassignedArea || 0);
+  els.areaSummary.innerHTML = `
+    <div class="area-summary-hero">
+      <span><small>Efficiency</small><strong>${formatNumber(Number(summary.efficiency) * 100, 1)}%</strong></span>
+      <span class="${summary.reconciliation && summary.reconciliation.passed ? "is-passed" : "is-review"}">
+        <small>Area balance</small><strong>${summary.reconciliation && summary.reconciliation.passed ? "Passed" : "Review"}</strong>
+      </span>
+    </div>
+    <div class="area-type-grid">${types}</div>
+    <div class="area-breakdown">
+      <div><span>Clear apartments</span><strong>${formatNumber(clearArea, 1)} m² <small>${formatNumber(percent(clearArea), 1)}%</small></strong></div>
+      <div>
+        <span>Core + corridor</span>
+        <strong>
+          ${formatNumber(summary.coreAndCorridorArea, 1)} m²
+          <small>${formatNumber(percent(summary.coreAndCorridorArea), 1)}%</small>
+        </strong>
+      </div>
+      <div><span>Façade</span><strong>${formatNumber(summary.facadeArea, 1)} m² <small>${formatNumber(percent(summary.facadeArea), 1)}%</small></strong></div>
+      <div>
+        <span>Extras (included)</span>
+        <strong>${formatNumber(summary.extraArea, 1)} m² <small>${formatNumber(percent(summary.extraArea), 1)}%</small></strong>
+      </div>
+      <div><span>Not occupied</span><strong>${formatNumber(notOccupied, 1)} m² <small>${formatNumber(percent(notOccupied), 1)}%</small></strong></div>
+    </div>
+    <p class="area-summary-foot">${formatNumber(summary.facadeGrid, 2)} m façade grid · ${formatNumber(summary.externalGrossArea, 1)} m² gross</p>
+  `;
 }
 
 function currentVisualOutput() {
@@ -1767,13 +1897,6 @@ function renderSubtitles(output, visualOutput = output) {
   const floorBounds = state.input && state.input.floorplate && state.input.floorplate.outer
     ? boundsOfPoints(state.input.floorplate.outer.points)
     : null;
-  const targets = state.input && state.input.program && Array.isArray(state.input.program.targetUnitTypes)
-    ? state.input.program.targetUnitTypes
-    : [];
-  const targetMix = targets
-    .filter((target) => Number(target.targetRatio) > 0)
-    .map((target) => `${shortUnitType(target.type)} ${Math.round(Number(target.targetRatio) * 100)}%`)
-    .join(", ");
   els.setupSubtitle.textContent = state.input && state.input.project
     ? (state.input.project.name || titleCase(state.input.project.id || "project"))
     : "Project";
@@ -1783,7 +1906,6 @@ function renderSubtitles(output, visualOutput = output) {
     els.planSubtitle.textContent = floorBounds
       ? `Input outline ${formatNumber(floorBounds.width, 1)} × ${formatNumber(floorBounds.height, 1)} m`
       : "Input outline";
-    els.scheduleSubtitle.textContent = targetMix ? `Target mix: ${targetMix}` : "Generate to populate schedule";
     return;
   }
 
@@ -1798,15 +1920,11 @@ function renderSubtitles(output, visualOutput = output) {
     : resultStatus;
   if (!variant) {
     els.planSubtitle.textContent = output.status === "validated" ? "Input passed validation. Generate variants when ready." : "No generated variant";
-    els.scheduleSubtitle.textContent = targetMix ? `Target mix: ${targetMix}` : "No generated units";
     return;
   }
 
   const metrics = variant.metrics || {};
-  const mix = unitMixSummary(variant.units || []);
   els.planSubtitle.textContent = `${variant.variantId} · score ${formatNumber(metrics.score, 3)} · net/gross ${formatNumber(metrics.netGrossRatio, 3)}`;
-  const unitSummary = `${variant.units.length} units${mix ? ` (${mix})` : ""}`;
-  els.scheduleSubtitle.textContent = `${unitSummary}, ${variant.rooms.length} rooms, ${variant.doorsOpenings.length} doors`;
 }
 
 function renderVariantSelect(output) {
@@ -1874,7 +1992,7 @@ function renderPreview(output) {
   els.planSvg.setAttribute("viewBox", viewBox);
   els.planSvg.setAttribute("preserveAspectRatio", "xMidYMid meet");
 
-  if (state.viewMode !== "axon") {
+  if (state.viewMode !== "axon" && state.viewMode !== "logic") {
     renderDimensionGuides(bounds, metadata && metadata.projectUnits);
   }
   if (state.viewMode === "plan") {
@@ -1956,9 +2074,15 @@ function renderPreview(output) {
   renderInputAccessMarkers(group, input, bounds);
 
   if (variant) {
+    (variant.unoccupied || []).forEach((region) => {
+      group.appendChild(polygonEl(region.polygon.points, "unoccupied-region", selectableAttributes("unoccupied", region.id)));
+    });
     (variant.units || []).forEach((unit) => {
       const className = selectableClass(`unit unit-${unit.type || "standard"}`, "unit", unit.id);
       group.appendChild(polygonEl(unit.polygon.points, className, selectableAttributes("unit", unit.id)));
+      (unit.extras || []).forEach((extra) => {
+        group.appendChild(polygonEl(extra.polygon.points, "unit-extra", selectableAttributes("extra", extra.id)));
+      });
     });
     (variant.rooms || []).forEach((room) => {
       const className = selectableClass(`room ${roomCategoryClass(room)}`, "room", room.id);
@@ -1978,6 +2102,12 @@ function renderPreview(output) {
       renderDoorOpening(group, door, wallById.get(door.hostWall), bounds);
     });
     renderWindowLayer(group, variant, bounds);
+    if ((state.graphVisible && state.viewMode === "plan") || state.viewMode === "logic") {
+      renderSpatialGraph(group, variant);
+    }
+    if (state.viewMode === "logic") {
+      renderLogicDiagram(variant, bounds);
+    }
     if (state.viewMode === "circulation") {
       renderCirculationOverlay(group, variant, bounds);
     }
@@ -2008,6 +2138,80 @@ function renderPreview(output) {
   renderSelectionConstraintHandles(group, output);
   renderDragReadout(bounds);
   renderLegend(Boolean(variant));
+}
+
+function renderSpatialGraph(group, variant) {
+  const hypergraph = variant && variant.topology ? variant.topology.hypergraph : null;
+  const nodes = hypergraph && Array.isArray(hypergraph.nodes)
+    ? hypergraph.nodes.filter((node) => node.final && node.centroid && Number.isFinite(Number(node.centroid.x)))
+    : [];
+  const byId = new Map(nodes.map((node) => [node.id, node]));
+  const renderedEdges = new Set();
+  nodes.forEach((node) => {
+    (node.connected || []).forEach((connectedId) => {
+      const other = byId.get(connectedId);
+      if (!other) { return; }
+      const edgeId = [node.id, other.id].sort().join("::");
+      if (renderedEdges.has(edgeId)) { return; }
+      renderedEdges.add(edgeId);
+      group.appendChild(svgEl("line", {
+        class: "spatial-graph-edge",
+        x1: round(node.centroid.x),
+        y1: round(node.centroid.y),
+        x2: round(other.centroid.x),
+        y2: round(other.centroid.y)
+      }));
+    });
+  });
+  nodes.forEach((node) => {
+    const kind = String(node.kind || "").split(":")[0];
+    group.appendChild(svgEl("circle", {
+      class: `spatial-graph-node graph-${safeClassToken(kind)}`,
+      cx: round(node.centroid.x),
+      cy: round(node.centroid.y),
+      r: kind === "corridor" || kind === "core" ? 0.22 : 0.14,
+      ...selectableAttributes(kind === "unit" ? "unit" : "room", node.referenceId || node.id)
+    }));
+  });
+}
+
+function renderLogicDiagram(variant, floorBounds) {
+  const layer = svgEl("g", { class: "logic-label-layer" });
+  const unitIndex = new Map((variant.units || []).map((unit, index) => [String(unit.id), index + 1]));
+
+  (variant.units || []).forEach((unit) => {
+    const bounds = boundsOfPoints(unit.polygon && unit.polygon.points ? unit.polygon.points : []);
+    if (!bounds) {
+      return;
+    }
+    const x = bounds.minX + bounds.width / 2;
+    const y = bounds.minY + bounds.height / 2;
+    const group = svgEl("g", {
+      class: "logic-unit-label",
+      transform: `translate(${round(x)} ${round(-y)})`
+    });
+    group.appendChild(svgEl("circle", { cx: 0, cy: 0, r: 0.48 }));
+    const index = svgEl("text", { x: 0, y: 0.12, "text-anchor": "middle", class: "logic-unit-index" });
+    index.textContent = String(unitIndex.get(String(unit.id)) || "");
+    group.appendChild(index);
+    const type = svgEl("text", { x: 0, y: 0.86, "text-anchor": "middle", class: "logic-unit-type" });
+    type.textContent = `${shortUnitType(unit.type)} · ${formatNumber(unit.area, 0)} m²`;
+    group.appendChild(type);
+    layer.appendChild(group);
+  });
+
+  const caption = svgEl("text", {
+    class: "logic-caption",
+    x: round(floorBounds.minX),
+    y: round(-floorBounds.maxY - 1.05),
+    "text-anchor": "start"
+  });
+  const grid = Number(state.input && state.input.staedtebau && state.input.staedtebau.facadeGrid);
+  caption.textContent = Number.isFinite(grid)
+    ? `SUBDIVISION LOGIC · ${formatNumber(grid, 2)} m FACADE MODULE`
+    : "SPATIAL RELATIONSHIP LOGIC";
+  layer.appendChild(caption);
+  els.planSvg.appendChild(layer);
 }
 
 // ---------------------------------------------------------------------------
@@ -4069,7 +4273,7 @@ function safeClassToken(value) {
 }
 
 function setViewMode(mode) {
-  if (!["plan", "axon", "circulation", "model3d"].includes(mode)) {
+  if (!["plan", "logic", "axon", "circulation", "model3d"].includes(mode)) {
     return;
   }
 
@@ -4077,7 +4281,7 @@ function setViewMode(mode) {
   state.zoom = 1;
   state.panX = 0;
   state.panY = 0;
-  if (mode === "axon" || mode === "model3d") {
+  if (mode !== "plan") {
     state.editMode = false;
     state.dragEdit = null;
   }
@@ -4086,9 +4290,31 @@ function setViewMode(mode) {
   setStatus(`${viewModeLabel(mode)} view`);
 }
 
+function setReviewTab(tabName, focusPanel = false) {
+  const next = els.reviewPanels.some((panel) => panel.dataset.reviewPanel === tabName) ? tabName : "summary";
+  state.reviewTab = next;
+  els.reviewTabs.forEach((button) => {
+    const active = button.dataset.reviewTab === next;
+    button.classList.toggle("active", active);
+    button.setAttribute("aria-selected", active ? "true" : "false");
+    button.tabIndex = active ? 0 : -1;
+  });
+  els.reviewPanels.forEach((panel) => {
+    const active = panel.dataset.reviewPanel === next;
+    panel.hidden = !active;
+    panel.classList.toggle("active", active);
+  });
+  if (focusPanel) {
+    const review = document.querySelector(".review-panel");
+    if (review) {
+      review.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  }
+}
+
 function handleCanvasAction(action) {
   if (action === "edit-toggle") {
-    if (state.viewMode === "axon" || state.viewMode === "model3d") {
+    if (state.viewMode !== "plan") {
       state.viewMode = "plan";
     }
     state.editMode = !state.editMode;
@@ -4114,6 +4340,13 @@ function handleCanvasAction(action) {
     state.gridVisible = !state.gridVisible;
     renderAll();
     setStatus(state.gridVisible ? "Reference grid on" : "Reference grid off");
+    return;
+  }
+
+  if (action === "graph-toggle") {
+    state.graphVisible = !state.graphVisible;
+    renderAll();
+    setStatus(state.graphVisible ? "Spatial graph on" : "Spatial graph off");
     return;
   }
 
@@ -4707,12 +4940,38 @@ function applySnapshot(snapshot, label) {
 }
 
 function renderPlanGrid(group, bounds) {
-  if (!state.gridVisible || state.viewMode === "axon" || !bounds) {
+  if ((!state.gridVisible && state.viewMode !== "logic") || state.viewMode === "axon" || !bounds) {
+    return;
+  }
+  const layer = svgEl("g", { class: "plan-grid" });
+  if (isStaedtebauInput(state.input)) {
+    const minor = Number(state.input.staedtebau && state.input.staedtebau.facadeGrid) || 1.25;
+    const core = firstCore(state.input);
+    const coreBounds = core ? boundsOfPoints(core.polygon.points) : null;
+    const axis = Number.isFinite(Number(state.input.staedtebau.axisX))
+      ? Number(state.input.staedtebau.axisX)
+      : (coreBounds ? coreBounds.minX + coreBounds.width / 2 : bounds.minX + bounds.width / 2);
+    let index = 0;
+    for (let x = axis; x >= bounds.minX - 1e-6; x -= minor, index += 1) {
+      layer.appendChild(lineEl(
+        { x, y: bounds.minY },
+        { x, y: bounds.maxY },
+        index % 4 === 0 ? "grid-line grid-line-major" : "grid-line"
+      ));
+    }
+    index = 1;
+    for (let x = axis + minor; x <= bounds.maxX + 1e-6; x += minor, index += 1) {
+      layer.appendChild(lineEl(
+        { x, y: bounds.minY },
+        { x, y: bounds.maxY },
+        index % 4 === 0 ? "grid-line grid-line-major" : "grid-line"
+      ));
+    }
+    group.appendChild(layer);
     return;
   }
   const minor = 1;
   const major = 5;
-  const layer = svgEl("g", { class: "plan-grid" });
   const startX = Math.floor(bounds.minX / minor) * minor;
   const endX = Math.ceil(bounds.maxX / minor) * minor;
   const startY = Math.floor(bounds.minY / minor) * minor;
@@ -4729,7 +4988,7 @@ function renderPlanGrid(group, bounds) {
 }
 
 function updateCanvasUi(output) {
-  const editActive = Boolean(state.editMode && state.viewMode !== "axon");
+  const editActive = Boolean(state.editMode && state.viewMode === "plan");
   const editToggle = els.canvasButtons.find((button) => button.dataset.canvasAction === "edit-toggle");
   if (editToggle) {
     editToggle.classList.toggle("active", editActive);
@@ -4744,6 +5003,7 @@ function updateCanvasUi(output) {
   }
 
   setCanvasButtonState("grid-toggle", state.gridVisible);
+  setCanvasButtonState("graph-toggle", state.graphVisible);
   setCanvasButtonState("fullscreen", state.isFullscreen);
   setCanvasButtonState("select", state.canvasTool === "select" && !editActive);
   setCanvasButtonState("pan", state.canvasTool === "pan" && !editActive);
@@ -7156,7 +7416,7 @@ function editSummary(input) {
 }
 
 function renderInputEditHandles(group, input) {
-  if (!state.editMode || !input || state.viewMode === "axon") {
+  if (!state.editMode || !input || state.viewMode !== "plan") {
     return;
   }
 
@@ -7206,7 +7466,7 @@ function renderInputEditHandles(group, input) {
 }
 
 function renderSelectionConstraintHandles(group, output) {
-  if (!state.editMode || state.viewMode === "axon") {
+  if (!state.editMode || state.viewMode !== "plan") {
     return;
   }
 
@@ -7688,7 +7948,7 @@ function roomScheduleRow(room, output) {
   const dimensions = room.dimensions
     ? `${formatNumber(room.dimensions.width, 1)} × ${formatNumber(room.dimensions.depth, 1)}`
     : roomDimensionText(room, boundsOfPoints(room.polygon ? room.polygon.points : []));
-  const notes = diagnosticsForElement(output, [room.id, room.unitId, room.externalId]);
+  const notes = diagnosticsForElement(output, [room.id, room.externalId]);
   return `
     <button class="room-schedule-row${active ? " active" : ""}${notes.length ? " has-notes" : ""}" type="button"
         data-schedule-room-id="${escapeHtml(room.id)}"
@@ -7844,79 +8104,6 @@ function renderExportSummary(output) {
   `;
 }
 
-function renderHypergraphPreview(output) {
-  if (!els.hypergraphPreview) {
-    return;
-  }
-
-  const variant = selectedVariant(output);
-  const hypergraph = variant && variant.topology ? variant.topology.hypergraph : null;
-  if (!hypergraph) {
-    els.hypergraphPreview.innerHTML = `
-      <div class="empty-list">Generate a variant to inspect the DataNode tree, hyperedges, and incidence matrix.</div>
-    `;
-    return;
-  }
-
-  const summary = summarizeHypergraph(hypergraph);
-  const validation = hypergraphValidationSummary(variant);
-  const treeRows = dataNodeRows(hypergraph.root, 0, [], 24);
-  const totalTreeRows = countDataNodes(hypergraph.root);
-  const edgeKinds = Object.entries(countBy(hypergraph.hyperedges || [], (edge) => edge.kind || "edge"))
-    .sort((a, b) => b[1] - a[1])
-    .slice(0, 7);
-
-  els.hypergraphPreview.innerHTML = `
-    <div class="hypergraph-card hypergraph-summary-card">
-      <span>Portable contract</span>
-      <strong>${escapeHtml(summary.headline)}</strong>
-      <div class="contract-status ${validation.label.includes("failed") ? "warning" : "good"}">
-        <b>${escapeHtml(validation.label)}</b>
-        <em>${escapeHtml(validation.detail)}</em>
-      </div>
-      <div class="hypergraph-contract-grid">
-        ${hypergraphContractRows(hypergraph).map(([label, value]) => `
-          <div>
-            <b>${escapeHtml(label)}</b>
-            <em>${escapeHtml(value)}</em>
-          </div>
-        `).join("")}
-      </div>
-    </div>
-    <div class="hypergraph-card hypergraph-tree-card">
-      <span>DataNode tree</span>
-      <strong>${escapeHtml(summary.preview)}</strong>
-      <div class="matrix-caption">Showing ${treeRows.length} of ${totalTreeRows} DataNode rows. Full tree is in Output JSON.</div>
-      <ul class="node-tree">
-        ${treeRows.map((row) => `
-          <li class="${depthClass(row.depth)}">
-            <b>${escapeHtml(row.name)}</b>
-            <em>${row.final ? "final" : "branch"}${row.area ? ` · ${formatNumber(row.area, 1)} m²` : ""}</em>
-          </li>
-        `).join("")}
-      </ul>
-    </div>
-    <div class="hypergraph-card hypergraph-diagram-card">
-      <span>Node-edge diagram</span>
-      <strong>${escapeHtml(summary.detail)}</strong>
-      <div class="matrix-caption">Sampled diagram: first 10 related nodes and 7 priority hyperedges.</div>
-      ${hypergraphDiagramSvg(hypergraph)}
-      <div class="edge-cloud">
-        ${edgeKinds.map(([kind, count]) => `<i>${escapeHtml(humanizeCode(kind))}<b>${count}</b></i>`).join("")}
-      </div>
-    </div>
-    <div class="hypergraph-card hypergraph-matrix-card">
-      <span>Incidence matrix</span>
-      <strong>${escapeHtml(summary.matrices)}</strong>
-      ${incidencePreview(hypergraph)}
-    </div>
-  `;
-}
-
-function depthClass(depth) {
-  return `node-depth-${clamp(Math.round(Number(depth) || 0), 0, 12)}`;
-}
-
 function handleExportAction(event) {
   const button = event.target.closest("[data-export-action]");
   if (!button) {
@@ -8048,167 +8235,6 @@ function previewDataNode(node) {
   const childNames = children.slice(0, 4).map((child) => child.name || child.id || "node").join(", ");
   const more = children.length > 4 ? `, +${children.length - 4} more` : "";
   return `${node.name || "root"} -> ${childNames || "no children"}${more}`;
-}
-
-function dataNodeRows(node, depth = 0, rows = [], maxRows = 12) {
-  if (!node || rows.length >= maxRows) {
-    return rows;
-  }
-
-  rows.push({
-    depth,
-    name: node.name || "node",
-    final: Boolean(node.final),
-    area: node.area || (node.treeNodeMesh && node.treeNodeMesh.Area) || 0
-  });
-  (node.children || []).forEach((child) => dataNodeRows(child, depth + 1, rows, maxRows));
-  return rows;
-}
-
-function countDataNodes(node) {
-  if (!node) {
-    return 0;
-  }
-
-  return 1 + (node.children || []).reduce((total, child) => total + countDataNodes(child), 0);
-}
-
-function hypergraphContractRows(hypergraph) {
-  const matrices = hypergraph.matrices || {};
-  const root = hypergraph.root || {};
-  return [
-    ["Schema", hypergraph.schemaVersion || "hypergraph-floorplan-1.0"],
-    ["Source", hypergraph.source || "BhaveshY/hypergraph portable DataNode contract"],
-    ["Root", root.name || "root"],
-    ["DataNode keys", "name, area, angle, mergeid, final, children, connected, treeNodeMesh"],
-    ["Node order", `${countOf(matrices.nodeOrder)} ids`],
-    ["Hyperedge order", `${countOf(matrices.hyperedgeOrder)} ids`]
-  ];
-}
-
-function hypergraphDiagramSvg(hypergraph) {
-  const nodes = Array.isArray(hypergraph.nodes) ? hypergraph.nodes : [];
-  const edges = Array.isArray(hypergraph.hyperedges) ? hypergraph.hyperedges : [];
-  if (nodes.length === 0 || edges.length === 0) {
-    return `<div class="empty-list">No node-edge diagram available</div>`;
-  }
-
-  const nodeById = new Map(nodes.map((node) => [node.id, node]));
-  const priority = { subdivision: 1, adjacency: 2, containment: 3, circulation_access: 4, door: 5, facade: 6, constraint: 7 };
-  const visibleEdges = edges
-    .filter((edge) => Array.isArray(edge.members) && edge.members.length > 0)
-    .sort((a, b) => (priority[a.kind] || 99) - (priority[b.kind] || 99) || b.members.length - a.members.length)
-    .slice(0, 7);
-  const visibleNodeIds = [];
-  visibleEdges.forEach((edge) => {
-    edge.members.forEach((member) => {
-      if (nodeById.has(member.nodeId) && !visibleNodeIds.includes(member.nodeId) && visibleNodeIds.length < 10) {
-        visibleNodeIds.push(member.nodeId);
-      }
-    });
-  });
-
-  const nodeY = (index, count) => 32 + index * (236 / Math.max(1, count - 1));
-  const edgeY = (index, count) => 32 + index * (236 / Math.max(1, count - 1));
-  const nodePositions = new Map(visibleNodeIds.map((id, index) => [id, { x: 120, y: nodeY(index, visibleNodeIds.length) }]));
-  const edgePositions = new Map(visibleEdges.map((edge, index) => [edge.id, { x: 500, y: edgeY(index, visibleEdges.length) }]));
-  const lines = [];
-  visibleEdges.forEach((edge) => {
-    const edgePosition = edgePositions.get(edge.id);
-    edge.members.forEach((member) => {
-      const nodePosition = nodePositions.get(member.nodeId);
-      if (nodePosition && edgePosition) {
-        lines.push(
-          `<line class="hypergraph-link" x1="${nodePosition.x + 86}" y1="${nodePosition.y}" ` +
-          `x2="${edgePosition.x - 86}" y2="${edgePosition.y}"></line>`);
-      }
-    });
-  });
-
-  return `
-    <svg class="hypergraph-diagram" viewBox="0 0 620 300" role="img" aria-label="Hypergraph node to hyperedge incidence diagram">
-      <g class="hypergraph-links">${lines.join("")}</g>
-      <g class="hypergraph-nodes">
-        ${visibleNodeIds.map((id) => {
-          const position = nodePositions.get(id);
-          const node = nodeById.get(id);
-          return `
-            <g class="hypergraph-node" transform="translate(${position.x},${position.y})">
-              <rect x="-86" y="-13" width="172" height="26" rx="8"></rect>
-              <text text-anchor="middle" y="4">${escapeSvgText(shortHypergraphLabel(node ? node.label || node.name || node.id : id))}</text>
-            </g>
-          `;
-        }).join("")}
-      </g>
-      <g class="hypergraph-edges">
-        ${visibleEdges.map((edge) => {
-          const position = edgePositions.get(edge.id);
-          return `
-            <g class="hypergraph-edge" transform="translate(${position.x},${position.y})">
-              <rect x="-86" y="-14" width="172" height="28" rx="8"></rect>
-              <text text-anchor="middle" y="-1">${escapeSvgText(shortHypergraphLabel(edge.kind || "edge"))}</text>
-              <text class="hypergraph-edge-id" text-anchor="middle" y="10">${escapeSvgText(shortHypergraphLabel(edge.id))}</text>
-            </g>
-          `;
-        }).join("")}
-      </g>
-    </svg>
-  `;
-}
-
-function incidencePreview(hypergraph) {
-  const matrices = hypergraph && hypergraph.matrices ? hypergraph.matrices : {};
-  const rows = Array.isArray(matrices.incidence) ? matrices.incidence.slice(0, 8) : [];
-  const nodeOrder = Array.isArray(matrices.nodeOrder) ? matrices.nodeOrder.slice(0, rows.length) : [];
-  const edgeOrder = Array.isArray(matrices.hyperedgeOrder) ? matrices.hyperedgeOrder.slice(0, 7) : [];
-  if (rows.length === 0 || edgeOrder.length === 0) {
-    return `<div class="empty-list">Matrix preview unavailable</div>`;
-  }
-
-  const caption =
-    `Showing ${rows.length} of ${countOf(matrices.nodeOrder)} nodes and ` +
-    `${edgeOrder.length} of ${countOf(matrices.hyperedgeOrder)} hyperedges. ` +
-    "Nonzero cells show weighted incidence values.";
-
-  return `
-    <table class="matrix-preview">
-      <thead>
-        <tr>
-          <th>Node</th>
-          ${edgeOrder.map((edgeId, index) => `<th title="${escapeHtml(edgeId)}">E${index + 1}</th>`).join("")}
-        </tr>
-      </thead>
-      <tbody>
-        ${rows.map((row, rowIndex) => `
-          <tr>
-            <td title="${escapeHtml(nodeOrder[rowIndex] || "")}">V${rowIndex + 1}</td>
-            ${row.slice(0, edgeOrder.length).map((value) => {
-              const numeric = Number(value) || 0;
-              const label = numeric ? formatMatrixValue(numeric) : "-";
-              return `<td><span class="matrix-dot ${numeric ? "is-connected" : "is-empty"}" title="${escapeHtml(label)}">${escapeHtml(label)}</span></td>`;
-            }).join("")}
-          </tr>
-        `).join("")}
-      </tbody>
-    </table>
-    <div class="matrix-caption">${caption}</div>
-  `;
-}
-
-function formatMatrixValue(value) {
-  if (!Number.isFinite(Number(value))) {
-    return "-";
-  }
-  return Number(value).toFixed(2).replace(/\.?0+$/, "");
-}
-
-function shortHypergraphLabel(value) {
-  const text = String(value || "node").replace(/^node-/, "").replace(/^edge-/, "").replaceAll("_", " ");
-  return text.length > 24 ? `${text.slice(0, 21)}...` : text;
-}
-
-function escapeSvgText(value) {
-  return escapeHtml(value).replaceAll("'", "&apos;");
 }
 
 function collectDiagnostics(output) {
@@ -8659,12 +8685,18 @@ function compactExternalId(value) {
 }
 
 function unitTypeSort(type) {
-  const order = { studio: 1, one_bed: 2, two_bed: 3 };
+  const order = { studio: 1, "1z": 1, one_bed: 2, "2z": 2, two_bed: 3, "3z": 3 };
   return order[String(type || "").toLowerCase()] || 99;
 }
 
 function friendlyStatus(value) {
   switch (String(value || "").toLowerCase()) {
+    case "1z":
+      return "1Z";
+    case "2z":
+      return "2Z";
+    case "3z":
+      return "3Z";
     case "succeeded":
       return "Succeeded";
     case "validated":
@@ -8763,9 +8795,19 @@ function saveSvg() {
   cloneSvg.setAttribute("xmlns", "http://www.w3.org/2000/svg");
   // Editor chrome is for the live canvas only — a saved drawing carries the
   // plan, not the selection halo, grips, hit zones, or drag overlays.
-  cloneSvg.querySelectorAll(
-    ".edit-handles, .edit-selection-handles, .room-selected-halo-group, " +
-    ".geom-drag-overlay, .wall-drag-guide-group, .wall-hit, .core-grab-overlay, .plan-grid")
+  const liveOnlySelectors = [
+    ".edit-handles",
+    ".edit-selection-handles",
+    ".room-selected-halo-group",
+    ".geom-drag-overlay",
+    ".wall-drag-guide-group",
+    ".wall-hit",
+    ".core-grab-overlay"
+  ];
+  if (state.viewMode !== "logic") {
+    liveOnlySelectors.push(".plan-grid");
+  }
+  cloneSvg.querySelectorAll(liveOnlySelectors.join(", "))
     .forEach((node) => node.remove());
   cloneSvg.insertBefore(svgStyleElement(), cloneSvg.firstChild);
   const xml = new XMLSerializer().serializeToString(cloneSvg);
@@ -8794,6 +8836,24 @@ function svgStyleElement() {
     .core-label{fill:rgba(255,255,255,0.85);font-weight:750;letter-spacing:0.22em}
     .corridor{fill:#f0f0ed;stroke:none}
     .unit,.unit-one_bed,.unit-two_bed{fill:none;stroke:${ink150};stroke-width:0.05}
+    .unit-extra{fill:rgba(68,132,105,0.2);stroke:#448469;stroke-width:0.06}
+    .unoccupied-region{fill:rgba(179,95,43,0.12);stroke:#b35f2b;stroke-width:0.08;stroke-dasharray:0.28 0.16}
+    .spatial-graph-edge{fill:none;stroke:rgba(42,91,173,0.65);stroke-width:0.06}
+    .spatial-graph-node{fill:#2a5bad;stroke:#fff;stroke-width:0.045}
+    .spatial-graph-node.graph-corridor,.spatial-graph-node.graph-core{fill:#d34f39}
+    [data-view-mode="logic"] .room,[data-view-mode="logic"] .fixture,[data-view-mode="logic"] .plan-glyph,
+    [data-view-mode="logic"] .door,[data-view-mode="logic"] .plan-window-layer{display:none}
+    [data-view-mode="logic"] .unit{stroke:rgba(21,33,43,0.72);stroke-width:0.09}
+    [data-view-mode="logic"] .unit-1z,[data-view-mode="logic"] .unit-studio{fill:#dcebf4}
+    [data-view-mode="logic"] .unit-2z,[data-view-mode="logic"] .unit-one_bed{fill:#e7eee3}
+    [data-view-mode="logic"] .unit-3z,[data-view-mode="logic"] .unit-two_bed{fill:#f2e7d9}
+    [data-view-mode="logic"] .corridor{fill:#f9c9aa;stroke:#c24b0a;stroke-width:0.06}
+    .grid-line{fill:none;stroke:rgba(250,100,0,0.3);stroke-width:0.035}
+    .grid-line-major{stroke:rgba(194,65,12,0.62);stroke-width:0.055}
+    .logic-unit-label circle{fill:#172b3a;stroke:#fff;stroke-width:0.08}
+    .logic-unit-index{fill:#fff;font-size:0.38px;font-weight:700}
+    .logic-unit-type{fill:#172b3a;paint-order:stroke;stroke:#fff;stroke-width:0.12;font-size:0.38px;font-weight:700}
+    .logic-caption{fill:#172b3a;font-size:0.46px;font-weight:700;letter-spacing:0.12em}
     .room{fill:#ffffff;stroke:${ink150};stroke-width:0.04}
     .room-bedroom{fill:#f8f5ef}
     .room-bathroom{fill:#f0f4f5}
@@ -8961,9 +9021,10 @@ function ensureInputShape(input) {
     ...(next.facade || {})
   };
   next.program = next.program || {};
+  const staedtebauMode = next.generationSettings && next.generationSettings.layoutMode === "staedtebau_v2";
   next.program.targetUnitTypes = Array.isArray(next.program.targetUnitTypes) && next.program.targetUnitTypes.length
     ? next.program.targetUnitTypes
-    : unitTypes.map(defaultUnitTarget);
+    : (staedtebauMode ? [] : unitTypes.map(defaultUnitTarget));
   next.program.roomTypes = Array.isArray(next.program.roomTypes) ? next.program.roomTypes : defaultRoomTypes();
   next.rules = {
     minCorridorWidth: 1.8,
@@ -8983,6 +9044,25 @@ function ensureInputShape(input) {
     weightedVariation: true,
     scoringWeights: defaultScoringWeights(),
     ...(next.generationSettings || {})
+  };
+  next.staedtebau = {
+    facadeGrid: 1.25,
+    facadeThickness: 0.4,
+    northMix: "",
+    southMix: "",
+    corridorWidth: 1.8,
+    corridorAfterBathroom: 1.8,
+    corridorWallThickness: 0.2,
+    partyWallThickness: 0.1,
+    bathroomWidth: 1.6,
+    bathroomDepth: 3.1,
+    accessibleBathroomWidth: 1.6,
+    accessibleBathroomDepth: 3.1,
+    accessibleMovement: 1.2,
+    kitchenWidth: 2.4,
+    kitchenDepth: 3.1,
+    minBandDepth: 4,
+    ...(next.staedtebau || {})
   };
   return next;
 }
@@ -9090,11 +9170,13 @@ function scalePointsToBox(points, bounds, width, depth) {
 }
 
 function rectPoints(x, y, width, depth) {
+  const first = { x: round(x), y: round(y) };
   return [
-    { x: round(x), y: round(y) },
+    first,
     { x: round(x + width), y: round(y) },
     { x: round(x + width), y: round(y + depth) },
-    { x: round(x), y: round(y + depth) }
+    { x: round(x), y: round(y + depth) },
+    { ...first }
   ];
 }
 
@@ -9166,6 +9248,12 @@ function displayUnitType(value) {
 
 function shortUnitType(value) {
   switch (String(value || "").toLowerCase()) {
+    case "1z":
+      return "1Z";
+    case "2z":
+      return "2Z";
+    case "3z":
+      return "3Z";
     case "studio":
       return "Studio";
     case "one_bed":
@@ -9183,6 +9271,8 @@ function titleCase(value) {
 
 function viewModeLabel(mode) {
   switch (mode) {
+    case "logic":
+      return "Subdivision logic";
     case "axon":
       return "3D axon";
     case "model3d":
@@ -9222,20 +9312,16 @@ function handleTopNavAction(action) {
       setStatus("Edit mode on — drag a room to resize or move it");
       break;
     case "variants": {
-      const details = els.variantList ? els.variantList.closest("details") : null;
-      if (details) {
-        details.open = true;
-        details.scrollIntoView({ behavior: "smooth", block: "center" });
-      }
+      setReviewTab("summary", true);
       setStatus("Variants");
       break;
     }
     case "export":
-      navigateToHash("#exports");
+      setReviewTab("export", true);
       setStatus("Export");
       break;
     case "rhino":
-      navigateToHash("#exports");
+      setReviewTab("export", true);
       flashExportCard("copy-rhino");
       setStatus("Rhino / Grasshopper export");
       break;
@@ -9270,7 +9356,7 @@ function scrollToHashTarget(nextHash, instant = false) {
 }
 
 function normalizeNavHash(nextHash) {
-  const allowed = new Set(["#setup", "#plan", "#schedule", "#exports"]);
+  const allowed = new Set(["#setup", "#plan", "#exports"]);
   if (allowed.has(nextHash)) {
     return nextHash;
   }

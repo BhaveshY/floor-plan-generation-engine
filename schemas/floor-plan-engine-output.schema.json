@@ -260,7 +260,8 @@
           "type": "string",
           "enum": [
             "multi_unit",
-            "single_dwelling"
+            "single_dwelling",
+            "staedtebau_v2"
           ]
         },
         "scoringWeights": {
@@ -337,6 +338,10 @@
         "topology": {
           "type": "string",
           "const": "FP::Generated::Topology"
+        },
+        "unoccupied": {
+          "type": "string",
+          "const": "FP::Generated::Unoccupied"
         }
       }
     },
@@ -459,6 +464,13 @@
         },
         "topology": {
           "$ref": "#/$defs/topologyGraph"
+        },
+        "unoccupied": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/unoccupiedLayout" }
+        },
+        "summary": {
+          "$ref": "#/$defs/floorAreaSummary"
         }
       }
     },
@@ -514,7 +526,108 @@
         "layer": {
           "type": "string",
           "const": "FP::Generated::Units"
+        },
+        "extras": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/extraAreaLayout" }
+        },
+        "clear": {
+          "$ref": "#/$defs/clearGeometryLayout"
         }
+      }
+    },
+    "extraAreaLayout": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "externalId", "kind", "label", "polygon", "bounds", "area", "layer"],
+      "properties": {
+        "id": { "type": "string" },
+        "externalId": { "$ref": "#/$defs/externalId" },
+        "kind": { "type": "string" },
+        "label": { "type": "string" },
+        "polygon": { "$ref": "#/$defs/polygon" },
+        "bounds": { "$ref": "#/$defs/bounds" },
+        "area": { "type": "number", "minimum": 0 },
+        "layer": { "type": "string", "const": "FP::Generated::Units" }
+      }
+    },
+    "clearGeometryLayout": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clearArea", "regions"],
+      "properties": {
+        "clearArea": { "type": "number", "minimum": 0 },
+        "regions": { "type": "array", "items": { "$ref": "#/$defs/polygon" } }
+      }
+    },
+    "unoccupiedLayout": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "externalId", "polygon", "bounds", "area", "wingId", "reason", "layer"],
+      "properties": {
+        "id": { "type": "string" },
+        "externalId": { "$ref": "#/$defs/externalId" },
+        "polygon": { "$ref": "#/$defs/polygon" },
+        "bounds": { "$ref": "#/$defs/bounds" },
+        "area": { "type": "number", "minimum": 0 },
+        "wingId": { "type": "string" },
+        "reason": { "type": "string" },
+        "layer": { "type": "string", "const": "FP::Generated::Unoccupied" }
+      }
+    },
+    "unitTypeSummary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type", "count", "minFacadeWidth", "minArea", "targetArea", "maxArea", "grossArea", "clearArea"
+      ],
+      "properties": {
+        "type": { "type": "string" },
+        "count": { "type": "integer", "minimum": 0 },
+        "minFacadeWidth": { "type": "number", "minimum": 0 },
+        "minArea": { "type": "number", "minimum": 0 },
+        "targetArea": { "type": "number", "minimum": 0 },
+        "maxArea": { "type": "number", "minimum": 0 },
+        "grossArea": { "type": "number", "minimum": 0 },
+        "clearArea": { "type": "number", "minimum": 0 }
+      }
+    },
+    "floorAreaReconciliation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["leftSide", "rightSide", "difference", "tolerance", "passed"],
+      "properties": {
+        "leftSide": { "type": "number", "minimum": 0 },
+        "rightSide": { "type": "number", "minimum": 0 },
+        "difference": { "type": "number", "minimum": 0 },
+        "tolerance": { "type": "number", "minimum": 0 },
+        "passed": { "type": "boolean" }
+      }
+    },
+    "floorAreaSummary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "externalGrossArea", "facadeGrid", "internalArea", "facadeArea", "coreArea", "corridorGrossArea",
+        "corridorCoreOverlapArea", "corridorNetArea", "coreAndCorridorArea", "unitTypes",
+        "extraArea", "innerUnoccupiedArea", "otherUnassignedArea", "efficiency", "reconciliation"
+      ],
+      "properties": {
+        "externalGrossArea": { "type": "number", "minimum": 0 },
+        "facadeGrid": { "type": "number", "exclusiveMinimum": 0 },
+        "internalArea": { "type": "number", "minimum": 0 },
+        "facadeArea": { "type": "number", "minimum": 0 },
+        "coreArea": { "type": "number", "minimum": 0 },
+        "corridorGrossArea": { "type": "number", "minimum": 0 },
+        "corridorCoreOverlapArea": { "type": "number", "minimum": 0 },
+        "corridorNetArea": { "type": "number", "minimum": 0 },
+        "coreAndCorridorArea": { "type": "number", "minimum": 0 },
+        "unitTypes": { "type": "array", "items": { "$ref": "#/$defs/unitTypeSummary" } },
+        "extraArea": { "type": "number", "minimum": 0 },
+        "innerUnoccupiedArea": { "type": "number", "minimum": 0 },
+        "otherUnassignedArea": { "type": "number", "minimum": 0 },
+        "efficiency": { "type": "number", "minimum": 0 },
+        "reconciliation": { "$ref": "#/$defs/floorAreaReconciliation" }
       }
     },
     "roomLayout": {
@@ -830,6 +943,15 @@
           "type": "string"
         },
         "sourceId": {
+          "type": "string"
+        },
+        "stage": {
+          "type": "string"
+        },
+        "measured": {
+          "type": "number"
+        },
+        "expected": {
           "type": "string"
         }
       }

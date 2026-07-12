@@ -21,9 +21,15 @@ namespace FloorPlanGeneration.Validation
             ValidateFixedElements(input.FixedElements, diagnostics);
             ValidateAccess(input.Access, diagnostics);
             ValidateFacade(input.Facade, diagnostics);
-            ValidateProgram(input.Program, diagnostics);
+            bool staedtebau = input.GenerationSettings != null &&
+                string.Equals(input.GenerationSettings.LayoutMode, "staedtebau_v2", StringComparison.OrdinalIgnoreCase);
+            ValidateProgram(input.Program, staedtebau, diagnostics);
             ValidateRules(input.Rules, diagnostics);
             ValidateGenerationSettings(input.GenerationSettings, diagnostics);
+            if (staedtebau)
+            {
+                ValidateStaedtebau(input.Staedtebau, input.Program, diagnostics);
+            }
             return diagnostics;
         }
 
@@ -155,11 +161,13 @@ namespace FloorPlanGeneration.Validation
             }
         }
 
-        private static void ValidateProgram(ProgramBrief program, List<Diagnostic> diagnostics)
+        private static void ValidateProgram(ProgramBrief program, bool staedtebau, List<Diagnostic> diagnostics)
         {
             if (program == null || program.TargetUnitTypes == null || program.TargetUnitTypes.Count == 0)
             {
-                diagnostics.Add(Diagnostic.Warning("input.default_unit_mix", "No target unit types were supplied; engine default unit mix will be used."));
+                diagnostics.Add(staedtebau
+                    ? Diagnostic.Info("input.default_unit_mix", "Canonical Städtebau apartment types will be used.")
+                    : Diagnostic.Warning("input.default_unit_mix", "No target unit types were supplied; engine default unit mix will be used."));
                 return;
             }
 
@@ -259,6 +267,53 @@ namespace FloorPlanGeneration.Validation
                 if (!IsFinite(weight.Value) || weight.Value < 0.0)
                 {
                     diagnostics.Add(Diagnostic.Error("input.invalid_scoring_weight", "Scoring weights cannot be negative or non-finite.", weight.Key));
+                }
+            }
+        }
+
+        private static void ValidateStaedtebau(
+            StaedtebauSettings settings,
+            ProgramBrief program,
+            List<Diagnostic> diagnostics)
+        {
+            if (settings == null)
+            {
+                return;
+            }
+            ValidatePositiveRule(settings.FacadeGrid, "input.invalid_staedtebau_grid", "Façade grid must be positive and finite.", diagnostics);
+            ValidatePositiveRule(
+                settings.FacadeThickness,
+                "input.invalid_staedtebau_facade",
+                "Façade thickness must be positive and finite.",
+                diagnostics);
+            ValidatePositiveRule(
+                settings.CorridorWidth,
+                "input.invalid_staedtebau_corridor",
+                "Städtebau corridor width must be positive and finite.",
+                diagnostics);
+            if (program == null || program.TargetUnitTypes == null)
+            {
+                return;
+            }
+            foreach (UnitTypeTarget target in program.TargetUnitTypes)
+            {
+                if (target == null)
+                {
+                    continue;
+                }
+                if (target.MinFacadeWidth < 0.0 || !IsFinite(target.MinFacadeWidth))
+                {
+                    diagnostics.Add(Diagnostic.Error(
+                        "staedtebau.invalid_type_constraints",
+                        "Minimum façade width cannot be negative or non-finite.",
+                        target.Type));
+                }
+                if (target.TargetArea > 0.0 && (target.TargetArea < target.MinArea || target.TargetArea > target.MaxArea))
+                {
+                    diagnostics.Add(Diagnostic.Error(
+                        "staedtebau.invalid_type_constraints",
+                        "Target area must lie between the configured minimum and maximum areas.",
+                        target.Type));
                 }
             }
         }

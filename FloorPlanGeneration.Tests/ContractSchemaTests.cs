@@ -18,6 +18,7 @@ namespace FloorPlanGeneration.Tests
         [InlineData("l-shaped-core-input.json")]
         [InlineData("moderately-irregular-core-input.json")]
         [InlineData("infeasible-narrow-input.json")]
+        [InlineData("staedtebau-v2-input.json")]
         public void SampleInputsValidateAgainstPublishedInputSchema(string sampleFile)
         {
             using JsonDocument schema = JsonDocument.Parse(File.ReadAllText(SchemaPath("floor-plan-engine-input.schema.json")));
@@ -42,6 +43,24 @@ namespace FloorPlanGeneration.Tests
 
             List<string> errors = SchemaAssertions.Validate(schema.RootElement, instance.RootElement);
 
+            Assert.True(errors.Count == 0, string.Join(Environment.NewLine, errors));
+        }
+
+        [Fact]
+        public void StaedtebauOutputValidatesAgainstPublishedOutputSchema()
+        {
+            EngineInput input = JsonSerializer.Deserialize<EngineInput>(
+                File.ReadAllText(SamplePath("staedtebau-v2-input.json")),
+                JsonOptions());
+            input.GenerationSettings.VariantCount = 2;
+
+            EngineOutput output = new FloorPlanEngine().Generate(input);
+            using JsonDocument schema = JsonDocument.Parse(File.ReadAllText(SchemaPath("floor-plan-engine-output.schema.json")));
+            using JsonDocument instance = JsonDocument.Parse(JsonSerializer.Serialize(output, JsonOptions()));
+            List<string> errors = SchemaAssertions.Validate(schema.RootElement, instance.RootElement);
+
+            Assert.Equal("succeeded", output.Status);
+            Assert.All(output.Variants, variant => Assert.NotNull(variant.Summary));
             Assert.True(errors.Count == 0, string.Join(Environment.NewLine, errors));
         }
 

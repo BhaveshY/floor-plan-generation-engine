@@ -22,7 +22,8 @@ namespace FloorPlanGeneration.Cli
             { "rectangular-core", "rectangular-core-input.json" },
             { "l-shaped-core", "l-shaped-core-input.json" },
             { "moderately-irregular-core", "moderately-irregular-core-input.json" },
-            { "infeasible-narrow", "infeasible-narrow-input.json" }
+            { "infeasible-narrow", "infeasible-narrow-input.json" },
+            { "staedtebau-v2", "staedtebau-v2-input.json" }
         };
 
         public static int Run(string[] args, TextReader inputReader, TextWriter outputWriter, TextWriter errorWriter)

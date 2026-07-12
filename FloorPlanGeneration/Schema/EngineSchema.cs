@@ -18,6 +18,7 @@ namespace FloorPlanGeneration.Schema
             Program = new ProgramBrief();
             Rules = new RuleSet();
             GenerationSettings = new GenerationSettings();
+            Staedtebau = new StaedtebauSettings();
         }
 
         public ProjectInfo Project { get; set; }
@@ -28,6 +29,51 @@ namespace FloorPlanGeneration.Schema
         public ProgramBrief Program { get; set; }
         public RuleSet Rules { get; set; }
         public GenerationSettings GenerationSettings { get; set; }
+        public StaedtebauSettings Staedtebau { get; set; }
+    }
+
+    public sealed class StaedtebauSettings
+    {
+        public StaedtebauSettings()
+        {
+            FacadeGrid = 1.25;
+            FacadeThickness = 0.40;
+            NorthMix = string.Empty;
+            SouthMix = string.Empty;
+            CorridorWidth = 1.80;
+            CorridorAfterBathroom = 1.80;
+            CorridorWallThickness = 0.20;
+            PartyWallThickness = 0.10;
+            BathroomWidth = 1.60;
+            BathroomDepth = 3.10;
+            BathroomCorridorOffset = 0.15;
+            AccessibleBathroomWidth = 1.60;
+            AccessibleBathroomDepth = 3.10;
+            AccessibleMovement = 1.20;
+            KitchenWidth = 2.40;
+            KitchenDepth = 3.10;
+            MinBandDepth = 4.00;
+        }
+
+        public double FacadeGrid { get; set; }
+        public double FacadeThickness { get; set; }
+        public double? AxisX { get; set; }
+        public string NorthMix { get; set; }
+        public string SouthMix { get; set; }
+        public double CorridorWidth { get; set; }
+        public double CorridorAfterBathroom { get; set; }
+        public double? CorridorEndOverride { get; set; }
+        public double CorridorWallThickness { get; set; }
+        public double PartyWallThickness { get; set; }
+        public double BathroomWidth { get; set; }
+        public double BathroomDepth { get; set; }
+        public double BathroomCorridorOffset { get; set; }
+        public double AccessibleBathroomWidth { get; set; }
+        public double AccessibleBathroomDepth { get; set; }
+        public double AccessibleMovement { get; set; }
+        public double KitchenWidth { get; set; }
+        public double KitchenDepth { get; set; }
+        public double MinBandDepth { get; set; }
     }
 
     public sealed class ProjectInfo
@@ -217,6 +263,8 @@ namespace FloorPlanGeneration.Schema
             TargetCount = 0;
             TargetRatio = 0.0;
             Weight = 1.0;
+            TargetArea = 0.0;
+            MinFacadeWidth = 0.0;
         }
 
         public string Type { get; set; }
@@ -225,6 +273,8 @@ namespace FloorPlanGeneration.Schema
         public int TargetCount { get; set; }
         public double TargetRatio { get; set; }
         public double Weight { get; set; }
+        public double TargetArea { get; set; }
+        public double MinFacadeWidth { get; set; }
     }
 
     public sealed class RoomTypeRule
@@ -569,6 +619,7 @@ namespace FloorPlanGeneration.Schema
         public const string GeneratedLabels = "FP::Generated::Labels";
         public const string GeneratedDiagnostics = "FP::Generated::Diagnostics";
         public const string GeneratedTopology = "FP::Generated::Topology";
+        public const string GeneratedUnoccupied = "FP::Generated::Unoccupied";
 
         public static Dictionary<string, string> DefaultMap()
         {
@@ -625,6 +676,12 @@ namespace FloorPlanGeneration.Schema
         public ValidationReport Validation { get; set; }
         public List<Diagnostic> Diagnostics { get; set; }
         public TopologyGraph Topology { get; set; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public List<UnoccupiedLayout> Unoccupied { get; set; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public FloorAreaSummary Summary { get; set; }
     }
 
     public sealed class UnitLayout
@@ -653,6 +710,120 @@ namespace FloorPlanGeneration.Schema
         public double FacadeLength { get; set; }
         public double Score { get; set; }
         public string Layer { get; set; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public List<ExtraAreaLayout> Extras { get; set; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public ClearGeometryLayout Clear { get; set; }
+    }
+
+    public sealed class ExtraAreaLayout
+    {
+        public ExtraAreaLayout()
+        {
+            Id = string.Empty;
+            ExternalId = string.Empty;
+            Kind = string.Empty;
+            Label = string.Empty;
+            Polygon = new PolygonInput();
+            Bounds = new Bounds2();
+            Layer = LayerNames.GeneratedUnits;
+        }
+
+        public string Id { get; set; }
+        public string ExternalId { get; set; }
+        public string Kind { get; set; }
+        public string Label { get; set; }
+        public PolygonInput Polygon { get; set; }
+        public Bounds2 Bounds { get; set; }
+        public double Area { get; set; }
+        public string Layer { get; set; }
+    }
+
+    public sealed class ClearGeometryLayout
+    {
+        public ClearGeometryLayout()
+        {
+            Regions = new List<PolygonInput>();
+        }
+
+        public double ClearArea { get; set; }
+        public List<PolygonInput> Regions { get; set; }
+    }
+
+    public sealed class UnoccupiedLayout
+    {
+        public UnoccupiedLayout()
+        {
+            Id = string.Empty;
+            ExternalId = string.Empty;
+            Polygon = new PolygonInput();
+            Bounds = new Bounds2();
+            WingId = string.Empty;
+            Reason = string.Empty;
+            Layer = LayerNames.GeneratedUnoccupied;
+        }
+
+        public string Id { get; set; }
+        public string ExternalId { get; set; }
+        public PolygonInput Polygon { get; set; }
+        public Bounds2 Bounds { get; set; }
+        public double Area { get; set; }
+        public string WingId { get; set; }
+        public string Reason { get; set; }
+        public string Layer { get; set; }
+    }
+
+    public sealed class FloorAreaSummary
+    {
+        public FloorAreaSummary()
+        {
+            UnitTypes = new List<UnitTypeSummary>();
+            Reconciliation = new FloorAreaReconciliation();
+        }
+
+        public double ExternalGrossArea { get; set; }
+        public double FacadeGrid { get; set; }
+        public double InternalArea { get; set; }
+        public double FacadeArea { get; set; }
+        public double CoreArea { get; set; }
+        public double CorridorGrossArea { get; set; }
+        public double CorridorCoreOverlapArea { get; set; }
+        public double CorridorNetArea { get; set; }
+        public double CoreAndCorridorArea { get; set; }
+        public List<UnitTypeSummary> UnitTypes { get; set; }
+        public double ExtraArea { get; set; }
+        public double InnerUnoccupiedArea { get; set; }
+        public double OtherUnassignedArea { get; set; }
+        public double Efficiency { get; set; }
+        public FloorAreaReconciliation Reconciliation { get; set; }
+    }
+
+    public sealed class UnitTypeSummary
+    {
+        public UnitTypeSummary()
+        {
+            Type = string.Empty;
+        }
+
+        public string Type { get; set; }
+        public int Count { get; set; }
+        public double MinFacadeWidth { get; set; }
+        public double MinArea { get; set; }
+        public double TargetArea { get; set; }
+        public double MaxArea { get; set; }
+        public double GrossArea { get; set; }
+        public double ClearArea { get; set; }
+    }
+
+    public sealed class FloorAreaReconciliation
+    {
+        public double LeftSide { get; set; }
+        public double RightSide { get; set; }
+        public double Difference { get; set; }
+        public double Tolerance { get; set; }
+        public bool Passed { get; set; }
     }
 
     public sealed class RoomLayout
@@ -825,6 +996,7 @@ namespace FloorPlanGeneration.Schema
         public string Severity { get; set; }
         public string Reason { get; set; }
         public string SourceId { get; set; }
+
     }
 
     public sealed class Diagnostic
@@ -842,6 +1014,15 @@ namespace FloorPlanGeneration.Schema
         public string Message { get; set; }
         public string SourceId { get; set; }
 
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string Stage { get; set; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public double? Measured { get; set; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string Expected { get; set; }
+
         public static Diagnostic Info(string code, string message, string sourceId = "")
         {
             return new Diagnostic { Severity = "info", Code = code, Message = message, SourceId = sourceId };
@@ -855,6 +1036,27 @@ namespace FloorPlanGeneration.Schema
         public static Diagnostic Error(string code, string message, string sourceId = "")
         {
             return new Diagnostic { Severity = "error", Code = code, Message = message, SourceId = sourceId };
+        }
+
+        public static Diagnostic Issue(
+            string severity,
+            string code,
+            string message,
+            string sourceId,
+            string stage,
+            double? measured,
+            string expected)
+        {
+            return new Diagnostic
+            {
+                Severity = severity,
+                Code = code,
+                Message = message,
+                SourceId = sourceId,
+                Stage = stage,
+                Measured = measured,
+                Expected = expected
+            };
         }
     }
 }

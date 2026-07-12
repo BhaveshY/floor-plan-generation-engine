@@ -35,6 +35,9 @@
     },
     "generationSettings": {
       "$ref": "#/$defs/generationSettings"
+    },
+    "staedtebau": {
+      "$ref": "#/$defs/staedtebau"
     }
   },
   "$defs": {
@@ -294,6 +297,14 @@
         "weight": {
           "type": "number",
           "minimum": 0
+        },
+        "targetArea": {
+          "type": "number",
+          "minimum": 0
+        },
+        "minFacadeWidth": {
+          "type": "number",
+          "minimum": 0
         }
       }
     },
@@ -411,7 +422,8 @@
           "type": "string",
           "enum": [
             "multi_unit",
-            "single_dwelling"
+            "single_dwelling",
+            "staedtebau_v2"
           ]
         },
         "scoringWeights": {
@@ -427,6 +439,31 @@
         "critiqueVariants": {
           "type": "boolean"
         }
+      }
+    },
+    "staedtebau": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "facadeGrid": { "type": "number", "exclusiveMinimum": 0 },
+        "facadeThickness": { "type": "number", "exclusiveMinimum": 0 },
+        "axisX": { "type": ["number", "null"] },
+        "northMix": { "type": "string" },
+        "southMix": { "type": "string" },
+        "corridorWidth": { "type": "number", "exclusiveMinimum": 0 },
+        "corridorAfterBathroom": { "type": "number", "exclusiveMinimum": 0 },
+        "corridorEndOverride": { "type": ["number", "null"], "minimum": 0 },
+        "corridorWallThickness": { "type": "number", "exclusiveMinimum": 0 },
+        "partyWallThickness": { "type": "number", "exclusiveMinimum": 0 },
+        "bathroomWidth": { "type": "number", "exclusiveMinimum": 0 },
+        "bathroomDepth": { "type": "number", "exclusiveMinimum": 0 },
+        "bathroomCorridorOffset": { "type": "number", "exclusiveMinimum": 0 },
+        "accessibleBathroomWidth": { "type": "number", "exclusiveMinimum": 0 },
+        "accessibleBathroomDepth": { "type": "number", "exclusiveMinimum": 0 },
+        "accessibleMovement": { "type": "number", "exclusiveMinimum": 0 },
+        "kitchenWidth": { "type": "number", "exclusiveMinimum": 0 },
+        "kitchenDepth": { "type": "number", "exclusiveMinimum": 0 },
+        "minBandDepth": { "type": "number", "exclusiveMinimum": 0 }
       }
     }
   }

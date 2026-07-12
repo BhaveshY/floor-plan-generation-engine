@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>EBA Floor Plan Generator</title>
-  <link rel="stylesheet" href="styles.css?v=20260706-1">
+  <link rel="stylesheet" href="styles.css?v=20260712-4">
 </head>
 <body>
   <main class="app-shell">
@@ -18,13 +18,13 @@
       </div>
       <nav class="top-nav" aria-label="Plan studio tools">
         <a class="active" href="#plan">Plan Studio</a>
-        <span class="top-nav-action" data-nav="edit" role="link" tabindex="0">Edit</span>
-        <span class="top-nav-action" data-nav="variants" role="link" tabindex="0">Variants</span>
-        <span class="top-nav-action" data-nav="export" role="link" tabindex="0">Export</span>
+        <button class="top-nav-action" data-nav="edit" type="button">Edit</button>
+        <button class="top-nav-action" data-nav="variants" type="button">Variants</button>
+        <button class="top-nav-action" data-nav="export" type="button">Export</button>
       </nav>
       <div class="top-actions">
-        <button id="validateBtn" type="button">Check</button>
-        <button id="generateBtn" class="primary" type="button">Generate</button>
+        <button id="validateBtn" type="button">Run checks</button>
+        <button id="generateBtn" class="primary" type="button">Generate plans</button>
       </div>
     </header>
 
@@ -64,6 +64,14 @@
             <legend>Quick Settings</legend>
             <div class="field-grid">
               <label class="field">
+                <span>Layout mode</span>
+                <select id="layoutModeSelect">
+                  <option value="multi_unit">Multi-unit</option>
+                  <option value="single_dwelling">Single dwelling</option>
+                  <option value="staedtebau_v2">Städtebau v2</option>
+                </select>
+              </label>
+              <label class="field">
                 <span>Width m</span>
                 <div class="stepper">
                   <button type="button" data-step="-1" aria-label="Decrease width">&minus;</button>
@@ -79,6 +87,49 @@
                   <button type="button" data-step="1" aria-label="Increase depth">+</button>
                 </div>
               </label>
+            </div>
+          </fieldset>
+
+          <fieldset id="staedtebauFieldset" data-setup-step="staedtebau" hidden>
+            <legend>Apartment logic</legend>
+            <div class="mode-brief">
+              <span class="mode-kicker">Rule based · deterministic</span>
+              <strong>Wohnungsteiler Städtebau v2</strong>
+              <p>Subdivide from the exterior corners toward the core using façade modules and gross-area limits.</p>
+            </div>
+            <div class="field-grid">
+              <label class="field"><span>Façade grid m</span><input id="facadeGrid" type="number" min="0.25" step="0.05"></label>
+              <label class="field"><span>Façade thickness m</span><input id="facadeThickness" type="number" min="0.1" step="0.05"></label>
+              <label class="field"><span>North mix</span><input id="northMix" type="text" placeholder="auto or 1,2,3"></label>
+              <label class="field"><span>South mix</span><input id="southMix" type="text" placeholder="auto or 1,2,3"></label>
+              <label class="field"><span>Corridor after bath m</span><input id="corridorAfterBathroom" type="number" min="0" step="0.1"></label>
+              <label class="field"><span>Party wall m</span><input id="partyWallThickness" type="number" min="0.05" step="0.01"></label>
+            </div>
+            <div class="type-matrix" id="staedtebauTypeRows" aria-label="Apartment type limits">
+              <div class="type-matrix-head">
+                <span>Type</span><span>Façade</span><span>Min</span><span>Target</span><span>Max</span>
+              </div>
+              <div class="type-matrix-row" data-staedtebau-type="1z">
+                <strong>1Z</strong>
+                <input data-field="minFacadeWidth" type="number" min="1" step="0.05" aria-label="1Z minimum façade width">
+                <input data-field="minArea" type="number" min="1" step="1" aria-label="1Z minimum area">
+                <input data-field="targetArea" type="number" min="1" step="1" aria-label="1Z target area">
+                <input data-field="maxArea" type="number" min="1" step="1" aria-label="1Z maximum area">
+              </div>
+              <div class="type-matrix-row" data-staedtebau-type="2z">
+                <strong>2Z</strong>
+                <input data-field="minFacadeWidth" type="number" min="1" step="0.05" aria-label="2Z minimum façade width">
+                <input data-field="minArea" type="number" min="1" step="1" aria-label="2Z minimum area">
+                <input data-field="targetArea" type="number" min="1" step="1" aria-label="2Z target area">
+                <input data-field="maxArea" type="number" min="1" step="1" aria-label="2Z maximum area">
+              </div>
+              <div class="type-matrix-row" data-staedtebau-type="3z">
+                <strong>3Z</strong>
+                <input data-field="minFacadeWidth" type="number" min="1" step="0.05" aria-label="3Z minimum façade width">
+                <input data-field="minArea" type="number" min="1" step="1" aria-label="3Z minimum area">
+                <input data-field="targetArea" type="number" min="1" step="1" aria-label="3Z target area">
+                <input data-field="maxArea" type="number" min="1" step="1" aria-label="3Z maximum area">
+              </div>
             </div>
           </fieldset>
 
@@ -104,7 +155,7 @@
             </div>
           </fieldset>
 
-          <fieldset data-setup-step="rules">
+          <fieldset id="rulesFieldset" data-setup-step="rules">
             <legend>Constraints</legend>
             <div class="field-grid">
               <label class="field">
@@ -232,6 +283,7 @@
           <div class="panel-actions preview-actions">
             <div class="mode-tabs" role="toolbar" aria-label="Preview mode">
               <button class="active" type="button" data-view-mode="plan" aria-pressed="true">2D Plan</button>
+              <button type="button" data-view-mode="logic" aria-pressed="false">Logic</button>
               <button type="button" data-view-mode="axon" aria-pressed="false">3D Axon</button>
               <button type="button" data-view-mode="model3d" aria-pressed="false">3D Model</button>
               <button type="button" data-view-mode="circulation" aria-pressed="false">Circulation</button>
@@ -270,6 +322,10 @@
             <button type="button" data-canvas-action="grid-toggle" aria-label="Reference grid (G)" aria-pressed="false" title="Reference grid (G)">
               <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 5.8h12M2 10.2h12M5.8 2v12M10.2 2v12"/></svg>
             </button>
+            <button type="button" data-canvas-action="graph-toggle" aria-label="Spatial graph" aria-pressed="false" title="Spatial graph">
+              <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="3" cy="8" r="1.3"/><circle cx="8" cy="3" r="1.3"/>
+                <circle cx="13" cy="9" r="1.3"/><path d="M4 7l3-3M9 4l3 4M4.3 8.2l7.4.6"/></svg>
+            </button>
             <button type="button" data-canvas-action="labels-toggle" aria-label="Room labels (L)" aria-pressed="false" title="Room labels (L)">
               <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.2 2.2h5.1l6.5 6.5-5.1 5.1-6.5-6.5z"/>
                 <circle cx="5.4" cy="5.4" r="1.05" fill="currentColor" stroke="none"/></svg>
@@ -303,35 +359,61 @@
       <aside class="panel review-panel">
         <div class="panel-head">
           <div>
-            <h2>Selection</h2>
+            <h2>Review</h2>
             <p id="resultSubtitle">No run yet</p>
           </div>
         </div>
+        <div class="review-tabs" role="tablist" aria-label="Review workspace">
+          <button class="active" type="button" role="tab" data-review-tab="summary" aria-selected="true">
+            Summary
+          </button>
+          <button type="button" role="tab" data-review-tab="rooms" aria-selected="false">
+            Rooms <span id="roomScheduleCountLabel">0</span>
+          </button>
+          <button type="button" role="tab" data-review-tab="quality" aria-selected="false">
+            QA <span id="issueCountLabel">0</span>
+          </button>
+          <button type="button" role="tab" data-review-tab="export" aria-selected="false">Export</button>
+        </div>
 
-        <section class="review-section">
-          <div class="section-title">
-            <h3>Constraints</h3>
-            <span>Live</span>
-          </div>
-          <div id="selectionInspector" class="selection-inspector"></div>
-        </section>
+        <div class="review-tab-panel active" data-review-panel="summary" role="tabpanel">
+          <section class="review-section">
+            <div class="section-title"><h3>Area Summary</h3><span>Live</span></div>
+            <div id="areaSummary" class="area-summary"></div>
+          </section>
+          <section class="review-section">
+            <div class="section-title"><h3>Selection</h3><span>Inspect</span></div>
+            <div id="selectionInspector" class="selection-inspector"></div>
+          </section>
+          <section class="review-section variants-section">
+            <div class="section-title"><h3>Variants</h3><span id="variantCountLabel">0</span></div>
+            <div id="variantList" class="variant-list"></div>
+          </section>
+        </div>
 
-        <section class="review-section">
-          <div class="section-title">
-            <h3>Room Schedule</h3>
-            <span id="roomScheduleCountLabel">0</span>
-          </div>
-          <div id="roomScheduleList" class="room-schedule-list"></div>
-        </section>
+        <div class="review-tab-panel" data-review-panel="rooms" role="tabpanel" hidden>
+          <section class="review-section">
+            <div class="section-title"><h3>Room Schedule</h3><span>By apartment</span></div>
+            <div id="roomScheduleList" class="room-schedule-list"></div>
+          </section>
+          <section class="review-section">
+            <div class="section-title"><h3>Unit Schedule</h3><span id="unitCountLabel">0</span></div>
+            <div id="unitSchedule" class="table-wrap"></div>
+          </section>
+        </div>
 
-        <section class="review-section">
-          <div class="section-title">
-            <h3>Review Notes</h3>
-            <span id="issueCountLabel">0</span>
-          </div>
-          <div id="diagnosticList" class="diagnostic-list"></div>
-        </section>
+        <div class="review-tab-panel" data-review-panel="quality" role="tabpanel" hidden>
+          <section class="review-section">
+            <div class="section-title"><h3>Review Notes</h3><span>Engine</span></div>
+            <div id="diagnosticList" class="diagnostic-list"></div>
+          </section>
+          <section class="review-section">
+            <div class="section-title"><h3>Validation</h3><span id="checkCountLabel">0</span></div>
+            <div id="validationList" class="check-list"></div>
+          </section>
+        </div>
 
+        <div class="review-tab-panel" data-review-panel="export" role="tabpanel" hidden>
         <section id="exports" class="review-section">
           <div class="section-title">
             <h3>Export</h3>
@@ -343,8 +425,8 @@
               <span>Copy adapter payload</span>
             </button>
             <button class="export-card" type="button" data-export-action="copy-ifc">
-              <strong>IFC / BIM</strong>
-              <span>Copy BIM handoff payload</span>
+              <strong>BIM handoff</strong>
+              <span>Copy structured adapter payload</span>
             </button>
             <button id="downloadOutputBtn" class="export-card" type="button" data-export-action="download-json">
               <strong>Output JSON</strong>
@@ -364,53 +446,12 @@
             <pre id="outputJson"></pre>
           </details>
         </section>
-
-        <section class="review-section variants-section">
-          <details class="advanced-details" open>
-            <summary>Variants <span id="variantCountLabel">0</span></summary>
-            <div id="variantList" class="variant-list"></div>
-          </details>
-        </section>
+        </div>
       </aside>
 
-      <section id="schedule" class="panel schedule-panel">
-        <div class="panel-head">
-          <div>
-            <h2>Schedule</h2>
-            <p id="scheduleSubtitle">Generated units and checks</p>
-          </div>
-        </div>
-        <div class="schedule-grid">
-          <div class="schedule-block">
-            <div class="section-title">
-              <h3>Units</h3>
-              <span id="unitCountLabel">0</span>
-            </div>
-            <div id="unitSchedule" class="table-wrap"></div>
-          </div>
-          <div class="schedule-block">
-            <div class="section-title">
-              <h3>Checks</h3>
-              <span id="checkCountLabel">0</span>
-            </div>
-            <div id="validationList" class="check-list"></div>
-          </div>
-        </div>
-      </section>
-
-      <section class="panel hypergraph-panel">
-        <div class="panel-head">
-          <div>
-            <h2>Model Graph</h2>
-            <p>The spatial relationships the engine reasoned over</p>
-          </div>
-        </div>
-        <div id="hypergraphPreview" class="hypergraph-preview"></div>
-      </section>
     </section>
   </main>
 
-  <script src="app.js?v=20260706-1"></script>
+  <script src="app.js?v=20260712-4"></script>
 </body>
 </html>
-

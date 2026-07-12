@@ -288,3 +288,21 @@ Recommended next integration steps:
 5. Add storey/building/site metadata to `EngineInput.Project`.
 6. Add an IFC export adapter separate from the core engine so the MVP library remains dependency-light.
 7. Extend validation with egress distance, accessible clearances, shaft/fire separation, facade/window ratios, and local code profiles.
+
+## Wohnungsteiler Städtebau v2
+
+Set `generationSettings.layoutMode` to `staedtebau_v2` to generate a deterministic rectangular residential floor from the external corners toward a central core.
+The mode uses the `staedtebau` input section for façade grid and thickness, north/south mix strings, corridor correction, walls, bathrooms, and kitchens.
+
+Default apartment constraints are 1Z 23–30 m², 2Z 35–55 m², and 3Z 55–85 m², with targets of 26/45/70 m² and minimum façade widths of 3.50/5.00/6.25 m.
+Widths use whole façade-grid modules. Apartments stop at their maximum module capacity; remaining inner width is emitted in `variant.unoccupied` instead of being stretched away.
+
+Each v2 variant adds:
+
+- `unit.extras` for corridor-end and core-back areas.
+- `unit.clear` for area-effective clear regions.
+- `variant.unoccupied` for visible remainder geometry.
+- `variant.summary` for gross, clear, circulation, remainder, efficiency, and reconciliation values.
+- `staedtebau.*` structured diagnostics for Review Notes.
+
+The Studio exposes these controls and can overlay the existing hypergraph directly on the plan. Run the canonical example with `--sample staedtebau-v2`.

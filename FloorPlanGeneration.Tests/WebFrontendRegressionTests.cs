@@ -73,7 +73,6 @@ namespace FloorPlanGeneration.Tests
             Assert.DoesNotContain("style:", index, StringComparison.Ordinal);
             Assert.Contains("els.emptyPreview.hidden", app, StringComparison.Ordinal);
             Assert.Contains("class=\"score-bar\"", app, StringComparison.Ordinal);
-            Assert.Contains("node-depth-", app, StringComparison.Ordinal);
             Assert.DoesNotContain("style", polygonEl, StringComparison.OrdinalIgnoreCase);
             Assert.DoesNotContain("style", rectEl, StringComparison.OrdinalIgnoreCase);
             Assert.DoesNotContain("style", lineEl, StringComparison.OrdinalIgnoreCase);
@@ -573,8 +572,10 @@ namespace FloorPlanGeneration.Tests
             Assert.DoesNotContain("#f9d889", svgStyle, StringComparison.Ordinal);
 
             // Editor chrome never ships inside a saved drawing.
-            Assert.Contains(".edit-handles, .edit-selection-handles, .room-selected-halo-group", saveSvg, StringComparison.Ordinal);
-            Assert.Contains(".wall-hit, .core-grab-overlay, .plan-grid", saveSvg, StringComparison.Ordinal);
+            Assert.Contains("\".edit-handles\"", saveSvg, StringComparison.Ordinal);
+            Assert.Contains("\".core-grab-overlay\"", saveSvg, StringComparison.Ordinal);
+            Assert.Contains("liveOnlySelectors.push(\".plan-grid\")", saveSvg, StringComparison.Ordinal);
+            Assert.Contains("state.viewMode !== \"logic\"", saveSvg, StringComparison.Ordinal);
         }
 
         [Fact]
@@ -859,6 +860,7 @@ namespace FloorPlanGeneration.Tests
         [Fact]
         public void MobileWorkbenchKeepsOnlyBriefPlanAndReviewAreas()
         {
+            string index = ReadWebFile("index.html");
             string styles = ReadWebFile("styles.css");
             string mobileMedia = SliceCssBlock(styles, "@media (max-width: 920px)");
 
@@ -867,8 +869,8 @@ namespace FloorPlanGeneration.Tests
             Assert.Contains("\"review\"", mobileMedia, StringComparison.Ordinal);
             Assert.DoesNotContain("\"schedule\"", mobileMedia, StringComparison.Ordinal);
             Assert.DoesNotContain("\"hypergraph\"", mobileMedia, StringComparison.Ordinal);
-            Assert.Contains(".schedule-panel,\n.hypergraph-panel", styles.Replace("\r\n", "\n", StringComparison.Ordinal), StringComparison.Ordinal);
-            Assert.Contains("display: none", styles, StringComparison.Ordinal);
+            Assert.DoesNotContain("class=\"panel schedule-panel\"", index, StringComparison.Ordinal);
+            Assert.DoesNotContain("class=\"panel hypergraph-panel\"", index, StringComparison.Ordinal);
         }
 
         [Fact]
@@ -1180,37 +1182,20 @@ namespace FloorPlanGeneration.Tests
         }
 
         [Fact]
-        public void HypergraphInspectionShowsContractTreeDiagramAndMatrix()
+        public void HypergraphRemainsAvailableWithoutRenderingADeadDashboard()
         {
             string app = ReadWebFile("app.js");
+            string index = ReadWebFile("index.html");
             string styles = ReadWebFile("styles.css");
-            string renderHypergraphPreview = SliceFunction(app, "renderHypergraphPreview");
-            string hypergraphDiagramSvg = SliceFunction(app, "hypergraphDiagramSvg");
-            string incidencePreview = SliceFunction(app, "incidencePreview");
-            string hypergraphContractRows = SliceFunction(app, "hypergraphContractRows");
 
-            Assert.Contains("hypergraphContractRows(hypergraph)", renderHypergraphPreview, StringComparison.Ordinal);
-            Assert.Contains("hypergraphDiagramSvg(hypergraph)", renderHypergraphPreview, StringComparison.Ordinal);
-            Assert.Contains("incidencePreview(hypergraph)", renderHypergraphPreview, StringComparison.Ordinal);
-            Assert.Contains("hypergraphValidationSummary(variant)", renderHypergraphPreview, StringComparison.Ordinal);
-            Assert.Contains("Showing ${treeRows.length} of ${totalTreeRows}", renderHypergraphPreview, StringComparison.Ordinal);
-            Assert.Contains("DataNode keys", hypergraphContractRows, StringComparison.Ordinal);
-            Assert.Contains("name, area, angle, mergeid, final, children, connected, treeNodeMesh", hypergraphContractRows, StringComparison.Ordinal);
-            Assert.Contains("role=\"img\"", hypergraphDiagramSvg, StringComparison.Ordinal);
-            Assert.Contains("hypergraph-link", hypergraphDiagramSvg, StringComparison.Ordinal);
-            Assert.Contains("hypergraph-node", hypergraphDiagramSvg, StringComparison.Ordinal);
-            Assert.Contains("hypergraph-edge", hypergraphDiagramSvg, StringComparison.Ordinal);
-            Assert.Contains("matrices.nodeOrder", incidencePreview, StringComparison.Ordinal);
-            Assert.Contains("matrices.hyperedgeOrder", incidencePreview, StringComparison.Ordinal);
-            Assert.Contains("matrix-dot", incidencePreview, StringComparison.Ordinal);
-            Assert.Contains("is-connected", incidencePreview, StringComparison.Ordinal);
-            Assert.Contains("weighted incidence values", incidencePreview, StringComparison.Ordinal);
-            Assert.Contains(".hypergraph-contract-grid", styles, StringComparison.Ordinal);
-            Assert.Contains(".contract-status", styles, StringComparison.Ordinal);
-            Assert.Contains(".hypergraph-diagram", styles, StringComparison.Ordinal);
-            Assert.Contains(".hypergraph-link", styles, StringComparison.Ordinal);
-            Assert.Contains(".matrix-dot", styles, StringComparison.Ordinal);
-            Assert.Contains(".matrix-caption", styles, StringComparison.Ordinal);
+            Assert.Contains("function buildHypergraphText", app, StringComparison.Ordinal);
+            Assert.Contains("function summarizeHypergraph", app, StringComparison.Ordinal);
+            Assert.Contains("function renderSpatialGraph", app, StringComparison.Ordinal);
+            Assert.Contains("data-view-mode=\"logic\"", index, StringComparison.Ordinal);
+            Assert.Contains("data-export-action=\"copy-hypergraph\"", app, StringComparison.Ordinal);
+            Assert.DoesNotContain("id=\"hypergraphPreview\"", index, StringComparison.Ordinal);
+            Assert.DoesNotContain("function renderHypergraphPreview", app, StringComparison.Ordinal);
+            Assert.DoesNotContain(".hypergraph-preview", styles, StringComparison.Ordinal);
         }
 
         [Fact]
@@ -1797,7 +1782,7 @@ namespace FloorPlanGeneration.Tests
             // the scene is computed in app.js as data, reusing the axon's opening
             // intervals so the SVG and WebGL views can never disagree on a window.
             Assert.Contains("import(viewer3dModuleUrl)", SliceFunction(app, "ensureViewer3d"), StringComparison.Ordinal);
-            Assert.Contains("\"plan\", \"axon\", \"circulation\", \"model3d\"", SliceFunction(app, "setViewMode"), StringComparison.Ordinal);
+            Assert.Contains("\"plan\", \"logic\", \"axon\", \"circulation\", \"model3d\"", SliceFunction(app, "setViewMode"), StringComparison.Ordinal);
             string buildModelScene = SliceFunction(app, "buildModelScene");
             Assert.Contains("axonWallCuts(variant, bounds)", buildModelScene, StringComparison.Ordinal);
             Assert.Contains("wallVolumeParts(wall", buildModelScene, StringComparison.Ordinal);

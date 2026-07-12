@@ -96,6 +96,9 @@ one CLI). The app is fully functional without any AI CLI installed.
    change a behavior, update the matching contract in the same commit.
 6. **Source style**: max line length 160 chars across `.cs/.js/.css/.html`
    (enforced by a test); explicit types and no `var` in C#.
+7. **Städtebau v2**: the `staedtebau_v2` path is deterministic and must not use
+   `SeededRandom`. Preserve explicit inner remainder geometry, structured
+   `staedtebau.*` diagnostics, and floor-area reconciliation.
 
 ## Gotchas
 

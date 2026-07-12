@@ -6,6 +6,7 @@ using System.Linq;
 using FloorPlanGeneration.Geometry;
 using FloorPlanGeneration.Schema;
 using FloorPlanGeneration.Topology;
+using FloorPlanGeneration.Generation.Staedtebau;
 
 namespace FloorPlanGeneration.Generation
 {
@@ -40,6 +41,7 @@ namespace FloorPlanGeneration.Generation
             int timeLimitMilliseconds = _input.Source.GenerationSettings != null ? _input.Source.GenerationSettings.TimeLimitMilliseconds : 1000;
             timeLimitMilliseconds = Math.Max(1, timeLimitMilliseconds);
             bool singleDwelling = FloorPlanEngine.IsSingleDwelling(_input.Source);
+            bool staedtebau = FloorPlanEngine.IsStaedtebau(_input.Source);
             Stopwatch stopwatch = Stopwatch.StartNew();
             List<LayoutVariant> variants = new List<LayoutVariant>();
 
@@ -58,7 +60,12 @@ namespace FloorPlanGeneration.Generation
                 SeededRandom random = new SeededRandom(seed);
                 List<Diagnostic> diagnostics = new List<Diagnostic>();
                 LayoutVariant variant;
-                if (singleDwelling)
+                if (staedtebau)
+                {
+                    StaedtebauGenerator generator = new StaedtebauGenerator(_input, BuildTopology);
+                    variant = generator.BuildVariant(i);
+                }
+                else if (singleDwelling)
                 {
                     variant = BuildDwellingVariant(i, seed, random, diagnostics);
                 }
@@ -1070,7 +1077,7 @@ namespace FloorPlanGeneration.Generation
             return connections;
         }
 
-        private TopologyGraph BuildTopology(LayoutVariant variant, Polygon2 corridorPolygon)
+        internal TopologyGraph BuildTopology(LayoutVariant variant, Polygon2 corridorPolygon)
         {
             TopologyGraph graph = new TopologyGraph();
             graph.AddNode("floorplate", "floorplate", _input.Floorplate.SourceId);

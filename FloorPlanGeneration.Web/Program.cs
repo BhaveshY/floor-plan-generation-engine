@@ -24,7 +24,8 @@ Dictionary<string, string> samples = new Dictionary<string, string>(StringCompar
     { "rectangular-core", "rectangular-core-input.json" },
     { "l-shaped-core", "l-shaped-core-input.json" },
     { "moderately-irregular-core", "moderately-irregular-core-input.json" },
-    { "infeasible-narrow", "infeasible-narrow-input.json" }
+    { "infeasible-narrow", "infeasible-narrow-input.json" },
+    { "staedtebau-v2", "staedtebau-v2-input.json" }
 };
 
 WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
@@ -576,7 +577,6 @@ static object BuildResponse(EngineOutput output, bool validateOnly)
         ? null
         : output.Variants
             .Where(v => v.Validation != null && v.Validation.Passed)
-            .OrderByDescending(v => v.Metrics != null ? v.Metrics.Score : 0.0)
             .FirstOrDefault() ?? output.Variants.FirstOrDefault();
 
     return new
@@ -673,6 +673,8 @@ static string SampleDescription(string sampleName)
             return "Stepped orthogonal floorplate with a blocking core and richer layout.";
         case "infeasible-narrow":
             return "Intentionally infeasible sample for checking diagnostics.";
+        case "staedtebau-v2":
+            return "Architectural apartment divider with area caps, paired wet zones, extras, and a spatial graph.";
         default:
             return "Bundled floor plan engine sample.";
     }

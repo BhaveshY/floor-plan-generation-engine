@@ -175,8 +175,12 @@ namespace FloorPlanGeneration
                 AddDiagnosticsFromValidation(variant);
             }
 
-            output.Variants = candidates
-                .OrderBy(v => v.Validation.Passed ? 0 : 1)
+            IOrderedEnumerable<LayoutVariant> ranked = candidates.OrderBy(v => v.Validation.Passed ? 0 : 1);
+            if (IsStaedtebau(cleaned.Source))
+            {
+                ranked = ranked.ThenBy(ReviewIssueCount);
+            }
+            output.Variants = ranked
                 .ThenByDescending(v => v.Metrics.Score)
                 .ThenBy(v => v.VariantId, StringComparer.OrdinalIgnoreCase)
                 .ToList();
@@ -400,6 +404,27 @@ namespace FloorPlanGeneration
                 return diagnostics;
             }
 
+            if (IsStaedtebau(input.Source))
+            {
+                StaedtebauSettings settings = input.Source.Staedtebau ?? new StaedtebauSettings();
+                Bounds2 plate = input.Floorplate.Bounds();
+                double internalWidth = plate.Width - settings.FacadeThickness * 2.0;
+                double internalHeight = plate.Height - settings.FacadeThickness * 2.0;
+                double minimumFacadeWidth = input.Source.Program.TargetUnitTypes.Count > 0
+                    ? input.Source.Program.TargetUnitTypes.Min(t => t.MinFacadeWidth > 0.0 ? t.MinFacadeWidth : 3.5)
+                    : 3.5;
+                bool fits = internalWidth + tolerance >= minimumFacadeWidth &&
+                    internalHeight + tolerance >= settings.CorridorWidth + settings.MinBandDepth;
+                if (!fits)
+                {
+                    diagnostics.Add(Diagnostic.Error(
+                        "input.floorplate_too_narrow_for_mvp",
+                        "Floorplate bounds cannot fit the Städtebau corridor and at least one usable façade band.",
+                        input.Floorplate.SourceId));
+                }
+                return diagnostics;
+            }
+
             Bounds2 bounds = input.Floorplate.Bounds();
             double corridorWidth = Math.Max(input.Source.Rules.MinCorridorWidth, 1.2);
             double minCorridorLength = Math.Max(corridorWidth * 4.0, 7.0);
@@ -429,11 +454,18 @@ namespace FloorPlanGeneration
                 string.Equals(input.GenerationSettings.LayoutMode, "single_dwelling", StringComparison.OrdinalIgnoreCase);
         }
 
+        internal static bool IsStaedtebau(EngineInput input)
+        {
+            return input != null && input.GenerationSettings != null &&
+                string.Equals(input.GenerationSettings.LayoutMode, "staedtebau_v2", StringComparison.OrdinalIgnoreCase);
+        }
+
         private static void ValidateVariant(LayoutVariant variant, CleanedInput input, UnitMixPlanner mixPlanner)
         {
             ValidationReport report = new ValidationReport();
             double tolerance = input.Tolerance;
             bool candidateDidNotFail = !string.Equals(variant.Status, "failed", StringComparison.OrdinalIgnoreCase);
+            bool staedtebau = IsStaedtebau(input.Source);
             AddCheck(report, "candidate_generated", candidateDidNotFail, "error", "Candidate generation failed before validation.", variant.VariantId);
 
             double grossArea = GrossArea(input);
@@ -483,7 +515,7 @@ namespace FloorPlanGeneration
                 AddCheck(
                     report,
                     "corridor_avoids_fixed_elements",
-                    !input.FixedElements
+                    staedtebau || !input.FixedElements
                         .Where(f => f.BlocksGeneration)
                         .Any(f => GeometryPredicates.PolygonsOverlapArea(corridorPolygon, f.Polygon, tolerance)),
                     "error",
@@ -537,13 +569,25 @@ namespace FloorPlanGeneration
                     "error",
                     "Unit area is below the configured minimum.",
                     unit.Id);
+                double targetArea = staedtebau ? unitPolygon.Area() : unit.Area;
                 AddCheck(
                     report,
                     "unit_target_area",
-                    unit.Area + tolerance >= target.MinArea && unit.Area <= target.MaxArea + tolerance,
-                    IsStrict(input) ? "error" : "warning",
+                    targetArea + tolerance >= target.MinArea && targetArea <= target.MaxArea + tolerance,
+                    IsStrict(input) && !staedtebau ? "error" : "warning",
                     "Unit area falls outside the target type range.",
                     unit.Id);
+                if (staedtebau && unit.Clear != null)
+                {
+                    double programmedArea = unit.Rooms.Sum(room => room.Area);
+                    AddCheck(
+                        report,
+                        "programmed_area_within_clear_area",
+                        programmedArea <= unit.Clear.ClearArea + Math.Max(tolerance, 0.02),
+                        "error",
+                        "Programmed rooms must not exceed the apartment clear area.",
+                        unit.Id);
+                }
 
                 for (int j = i + 1; j < variant.Units.Count; j++)
                 {
@@ -708,6 +752,20 @@ namespace FloorPlanGeneration
             };
         }
 
+        private static int ReviewIssueCount(LayoutVariant variant)
+        {
+            int failedChecks = variant.Validation == null || variant.Validation.Checks == null
+                ? 0
+                : variant.Validation.Checks.Count(check => !check.Passed);
+            int warnings = variant.Diagnostics == null
+                ? 0
+                : variant.Diagnostics.Count(diagnostic =>
+                    string.Equals(diagnostic.Severity, "warning", StringComparison.OrdinalIgnoreCase) &&
+                    (string.IsNullOrEmpty(diagnostic.Code) ||
+                        !diagnostic.Code.StartsWith("validation.", StringComparison.OrdinalIgnoreCase)));
+            return failedChecks + warnings;
+        }
+
         private static void NormalizeVariant(LayoutVariant variant, string projectId)
         {
             if (variant.Diagnostics == null)
@@ -719,6 +777,10 @@ namespace FloorPlanGeneration
             foreach (UnitLayout unit in variant.Units)
             {
                 unit.Rooms = (unit.Rooms ?? new List<RoomLayout>()).OrderBy(r => r.Id, StringComparer.OrdinalIgnoreCase).ToList();
+                if (unit.Extras != null)
+                {
+                    unit.Extras = unit.Extras.OrderBy(e => e.Id, StringComparer.OrdinalIgnoreCase).ToList();
+                }
             }
 
             variant.Rooms = (variant.Rooms ?? new List<RoomLayout>()).OrderBy(r => r.Id, StringComparer.OrdinalIgnoreCase).ToList();
@@ -726,6 +788,10 @@ namespace FloorPlanGeneration
             variant.Walls = (variant.Walls ?? new List<WallLayout>()).OrderBy(w => w.Id, StringComparer.OrdinalIgnoreCase).ToList();
             variant.DoorsOpenings = (variant.DoorsOpenings ?? new List<DoorOpening>()).OrderBy(d => d.Id, StringComparer.OrdinalIgnoreCase).ToList();
             variant.Labels = (variant.Labels ?? new List<LabelLayout>()).OrderBy(l => l.Id, StringComparer.OrdinalIgnoreCase).ToList();
+            if (variant.Unoccupied != null)
+            {
+                variant.Unoccupied = variant.Unoccupied.OrderBy(u => u.Id, StringComparer.OrdinalIgnoreCase).ToList();
+            }
 
             foreach (CorridorLayout corridor in variant.Corridors)
             {
@@ -795,6 +861,15 @@ namespace FloorPlanGeneration
             foreach (UnitLayout unit in variant.Units)
             {
                 unit.ExternalId = BuildVariantExternalId(projectId, variantId, "units", unit.Id);
+                foreach (ExtraAreaLayout extra in unit.Extras ?? new List<ExtraAreaLayout>())
+                {
+                    extra.ExternalId = BuildVariantExternalId(projectId, variantId, "extras", extra.Id);
+                }
+            }
+
+            foreach (UnoccupiedLayout unoccupied in variant.Unoccupied ?? new List<UnoccupiedLayout>())
+            {
+                unoccupied.ExternalId = BuildVariantExternalId(projectId, variantId, "unoccupied", unoccupied.Id);
             }
 
             foreach (RoomLayout room in variant.Rooms)
@@ -980,6 +1055,7 @@ namespace FloorPlanGeneration
 
         private static void EnsureDefaults(EngineInput input, List<Diagnostic> diagnostics)
         {
+            if (input.GenerationSettings == null) input.GenerationSettings = new GenerationSettings();
             if (input.Project == null) input.Project = new ProjectInfo();
             if (string.IsNullOrWhiteSpace(input.Project.Id)) input.Project.Id = "project";
             if (string.IsNullOrWhiteSpace(input.Project.Name)) input.Project.Name = "Floor Plan Generation Project";
@@ -1032,6 +1108,16 @@ namespace FloorPlanGeneration
             if (input.Program == null) input.Program = new ProgramBrief();
             if (input.Program.TargetUnitTypes == null) input.Program.TargetUnitTypes = new List<UnitTypeTarget>();
             input.Program.TargetUnitTypes = input.Program.TargetUnitTypes.Where(t => t != null).ToList();
+            if (IsStaedtebau(input) && input.Program.TargetUnitTypes.Count == 0)
+            {
+                input.Program.TargetUnitTypes.Add(NewStaedtebauTarget("1z", 3.50, 23.0, 26.0, 30.0));
+                input.Program.TargetUnitTypes.Add(NewStaedtebauTarget("2z", 5.00, 35.0, 45.0, 55.0));
+                input.Program.TargetUnitTypes.Add(NewStaedtebauTarget("3z", 6.25, 55.0, 70.0, 85.0));
+                diagnostics.Add(Diagnostic.Info(
+                    "staedtebau.default_types",
+                    "Applied the default 1Z, 2Z and 3Z façade-width and gross-area constraints.",
+                    "program.targetUnitTypes"));
+            }
             if (input.Program.RoomTypes == null) input.Program.RoomTypes = new List<RoomTypeRule>();
             input.Program.RoomTypes = input.Program.RoomTypes
                 .Where(r => r != null && !string.IsNullOrWhiteSpace(r.Type))
@@ -1058,6 +1144,18 @@ namespace FloorPlanGeneration
             if (input.Rules.MinRoomDepth <= 0.0) input.Rules.MinRoomDepth = 2.4;
             if (input.Rules.DoorWidth <= 0.0) input.Rules.DoorWidth = 0.9;
             if (input.Rules.MinUnitArea <= 0.0) input.Rules.MinUnitArea = 25.0;
+            if (IsStaedtebau(input) && input.Program.TargetUnitTypes.Count > 0)
+            {
+                double minimumTypeArea = input.Program.TargetUnitTypes.Min(t => t.MinArea);
+                if (input.Rules.MinUnitArea > minimumTypeArea)
+                {
+                    input.Rules.MinUnitArea = minimumTypeArea;
+                    diagnostics.Add(Diagnostic.Info(
+                        "staedtebau.min_unit_area_lowered",
+                        "Lowered the global minimum unit area to the smallest configured Städtebau type minimum.",
+                        "rules.minUnitArea"));
+                }
+            }
             if (input.Rules.GridModule < 0.0 || double.IsNaN(input.Rules.GridModule) ||
                 double.IsInfinity(input.Rules.GridModule))
             {
@@ -1068,7 +1166,6 @@ namespace FloorPlanGeneration
                     "rules.gridModule"));
             }
 
-            if (input.GenerationSettings == null) input.GenerationSettings = new GenerationSettings();
             if (input.GenerationSettings.VariantCount <= 0) input.GenerationSettings.VariantCount = 1;
             if (input.GenerationSettings.VariantCount > 20) input.GenerationSettings.VariantCount = 20;
             if (string.IsNullOrWhiteSpace(input.GenerationSettings.Strictness)) input.GenerationSettings.Strictness = "balanced";
@@ -1077,7 +1174,7 @@ namespace FloorPlanGeneration
                 input.GenerationSettings.ScoringWeights =
                     new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
             }
-
+            if (input.Staedtebau == null) input.Staedtebau = new StaedtebauSettings();
             NormalizeScoringWeights(input.GenerationSettings, diagnostics);
         }
 
@@ -1115,6 +1212,24 @@ namespace FloorPlanGeneration
             }
 
             settings.ScoringWeights = normalized;
+        }
+
+        private static UnitTypeTarget NewStaedtebauTarget(
+            string type,
+            double minimumFacadeWidth,
+            double minimumArea,
+            double targetArea,
+            double maximumArea)
+        {
+            return new UnitTypeTarget
+            {
+                Type = type,
+                MinFacadeWidth = minimumFacadeWidth,
+                MinArea = minimumArea,
+                TargetArea = targetArea,
+                MaxArea = maximumArea,
+                Weight = 1.0
+            };
         }
 
         private static void AddCheck(ValidationReport report, string name, bool passed, string severity, string reason, string sourceId)
@@ -1197,6 +1312,10 @@ namespace FloorPlanGeneration
                         ? new Dictionary<string, double>(input.GenerationSettings.ScoringWeights, StringComparer.OrdinalIgnoreCase)
                         : new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase)
                 };
+                if (IsStaedtebau(input))
+                {
+                    metadata.Layers["unoccupied"] = LayerNames.GeneratedUnoccupied;
+                }
             }
 
             if (cleaned != null && cleaned.Floorplate != null && cleaned.Floorplate.Count > 0)

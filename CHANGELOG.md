@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Added the opt-in deterministic `staedtebau_v2` apartment-divider mode.
+- Added depth-aware 1Z/2Z/3Z module bounds, automatic and user-supplied mixes, capped allocation, and visible inner remainders.
+- Added corridor-end and core-back extras, area-effective walls, clear-area regions, back-to-back bathrooms, room zoning, and kitchen zones.
+- Added structured Städtebau Review Notes and a reconciled floor-area summary.
+- Added a Städtebau sample, published schema fields, studio controls, unoccupied-area rendering, and a Finch-inspired topology overlay.
+
 ## 0.1.0
 
 - Added deterministic JSON-in/JSON-out floor plan generation engine and CLI.
