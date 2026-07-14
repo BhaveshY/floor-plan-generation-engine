@@ -62,7 +62,11 @@ namespace FloorPlanGeneration.Web
     /// </summary>
     public sealed class BriefIntentService
     {
-        private const int CliTimeoutMilliseconds = 120000;
+        // Prompt generation must stay interactive. A local CLI may exist but be
+        // signed out, waiting on an update, or otherwise unable to answer. Give
+        // it one normal fast-model window, then let the client use the built-in
+        // deterministic parser instead of leaving the primary action blocked.
+        private const int CliTimeoutMilliseconds = 20000;
         private const int MaxBriefLength = 2000;
 
         // One CLI process at a time: parses are user-initiated and serial anyway,

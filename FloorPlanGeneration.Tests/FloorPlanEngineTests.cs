@@ -387,6 +387,7 @@ namespace FloorPlanGeneration.Tests
             {
                 Assert.Contains(variant.Validation.Checks, c => c.Name == "door_host_wall_exists" && c.Passed);
                 Assert.Contains(variant.Validation.Checks, c => c.Name == "door_connects_known_spaces" && c.Passed);
+                Assert.Contains(variant.Validation.Checks, c => c.Name == "door_fits_host_wall" && c.Passed);
                 Dictionary<string, WallLayout> walls = variant.Walls.ToDictionary(w => w.Id, StringComparer.OrdinalIgnoreCase);
 
                 Assert.All(variant.DoorsOpenings, door =>
@@ -396,6 +397,49 @@ namespace FloorPlanGeneration.Tests
                     Assert.True(
                         GeometryPredicates.OnSegment(host.Centerline.Start, host.Centerline.End, door.Location, 0.01),
                         door.Id + " location is not on " + door.HostWall);
+                });
+            });
+        }
+
+        [Fact]
+        public void MultiUnitRoomsHaveAContinuousDoorPathToTheCorridor()
+        {
+            EngineOutput output = new FloorPlanEngine().Generate(RectangularInput(seed: 20260713, variantCount: 3));
+
+            Assert.Equal("succeeded", output.Status);
+            Assert.All(output.Variants, variant =>
+            {
+                Assert.True(variant.Validation.Passed);
+                Assert.Contains(variant.Validation.Checks, c => c.Name == "room_reachable" && c.Passed);
+                HashSet<string> corridorIds = new HashSet<string>(
+                    variant.Corridors.Select(c => c.Id),
+                    StringComparer.OrdinalIgnoreCase);
+
+                Assert.All(variant.Units, unit =>
+                {
+                    HashSet<string> reachable = new HashSet<string>(corridorIds, StringComparer.OrdinalIgnoreCase);
+                    bool changed;
+                    do
+                    {
+                        changed = false;
+                        foreach (DoorOpening door in variant.DoorsOpenings)
+                        {
+                            if (!door.ConnectsSpaces.Any(reachable.Contains))
+                            {
+                                continue;
+                            }
+                            foreach (string space in door.ConnectsSpaces)
+                            {
+                                changed |= reachable.Add(space);
+                            }
+                        }
+                    }
+                    while (changed);
+
+                    Assert.Contains(unit.Id, reachable);
+                    Assert.All(
+                        variant.Rooms.Where(room => string.Equals(room.UnitId, unit.Id, StringComparison.OrdinalIgnoreCase)),
+                        room => Assert.Contains(room.Id, reachable));
                 });
             });
         }

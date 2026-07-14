@@ -353,6 +353,74 @@ namespace FloorPlanGeneration.Tests
         }
 
         [Fact]
+        public void KitchenFixturesAvoidDoorWallsAndDoorSwingsTargetConnectedRooms()
+        {
+            string app = ReadWebFile("app.js");
+            string renderRoomFixtures = SliceFunction(app, "renderRoomFixtures");
+            string appendKitchenFixture = SliceFunction(app, "appendKitchenFixture");
+            string kitchenCounterSide = SliceFunction(app, "kitchenCounterSide");
+            string trimKitchenRun = SliceFunction(app, "trimKitchenRun");
+            string roomDoorProfile = SliceFunction(app, "roomDoorProfile");
+            string doorSwingSign = SliceFunction(app, "doorSwingSign");
+            string doorSwingTarget = SliceFunction(app, "doorSwingTarget");
+
+            Assert.Contains("roomDoorProfile(room, variant)", renderRoomFixtures, StringComparison.Ordinal);
+            Assert.Contains("kitchenCounterSide(inner, doorProfile, depth)", appendKitchenFixture, StringComparison.Ordinal);
+            Assert.Contains("!blockedSides.has(candidate.side)", kitchenCounterSide, StringComparison.Ordinal);
+            Assert.Contains("b.clearance - a.clearance", kitchenCounterSide, StringComparison.Ordinal);
+            Assert.Contains("segmentIntersectsRect", kitchenCounterSide, StringComparison.Ordinal);
+            Assert.Contains("segmentIntersectsRect", trimKitchenRun, StringComparison.Ordinal);
+            Assert.Contains("run.minY = Math.max", trimKitchenRun, StringComparison.Ordinal);
+            Assert.Contains("door.connectsSpaces", roomDoorProfile, StringComparison.Ordinal);
+            Assert.Contains("closestPointSide(door.location, bounds)", roomDoorProfile, StringComparison.Ordinal);
+            Assert.Contains("wallDirection(wallById.get", roomDoorProfile, StringComparison.Ordinal);
+            Assert.Contains("direction.ux * half", roomDoorProfile, StringComparison.Ordinal);
+            Assert.Contains("profile.leafSegments.push", roomDoorProfile, StringComparison.Ordinal);
+            Assert.Contains("doorSwingTarget(door, variant)", doorSwingSign, StringComparison.Ordinal);
+            Assert.Contains("spaces.has(String(room.id", doorSwingTarget, StringComparison.Ordinal);
+        }
+
+        [Fact]
+        public void BedroomFixturesMoveAwayFromDoorSwingZones()
+        {
+            string app = ReadWebFile("app.js");
+            string appendRoomFixture = SliceFunction(app, "appendRoomFixture");
+            string bedroom = SliceFunction(app, "appendBedroomFixture");
+            string prefersOpposite = SliceFunction(app, "bedroomDoorPrefersOppositeSide");
+            string clearSide = SliceFunction(app, "bedroomClearSide");
+
+            Assert.Contains("appendBedroomFixture(group, bounds, doorProfile)", appendRoomFixture, StringComparison.Ordinal);
+            Assert.Contains("bedroomDoorPrefersOppositeSide", bedroom, StringComparison.Ordinal);
+            Assert.Contains("reverseBed ? y0 + h - bedH : y0", bedroom, StringComparison.Ordinal);
+            Assert.Contains("reverseBed ? x0 + w - bedW : x0", bedroom, StringComparison.Ordinal);
+            Assert.Contains("bedroomClearSide(inner, doorProfile", bedroom, StringComparison.Ordinal);
+            Assert.Contains("const wardrobeBlocked", bedroom, StringComparison.Ordinal);
+            Assert.Contains("segmentIntersectsRect(segment, defaultWardrobe", bedroom, StringComparison.Ordinal);
+            Assert.Contains("sides.has(defaultSide)", prefersOpposite, StringComparison.Ordinal);
+            Assert.Contains("Number(a.blocked) - Number(b.blocked)", clearSide, StringComparison.Ordinal);
+        }
+
+        [Fact]
+        public void ManualEditsInvalidateAllTrustSurfacesUntilRegeneration()
+        {
+            string app = ReadWebFile("app.js");
+            string renderAll = SliceFunction(app, "renderAll");
+            string applyGeometryOverrides = SliceFunction(app, "applyGeometryOverrides");
+            string updateExportActions = SliceFunction(app, "updateExportActions");
+            string renderExportSummary = SliceFunction(app, "renderExportSummary");
+
+            Assert.Contains("JSON.stringify(visualOutput", renderAll, StringComparison.Ordinal);
+            Assert.Contains("status: \"edited\"", applyGeometryOverrides, StringComparison.Ordinal);
+            Assert.Contains("validation: \"required\"", applyGeometryOverrides, StringComparison.Ordinal);
+            Assert.Contains("manual_edit_requires_validation", applyGeometryOverrides, StringComparison.Ordinal);
+            Assert.Contains("passed: false", applyGeometryOverrides, StringComparison.Ordinal);
+            Assert.Contains("severity: \"error\"", applyGeometryOverrides, StringComparison.Ordinal);
+            Assert.Contains("variant.validation.passed === true", updateExportActions, StringComparison.Ordinal);
+            Assert.Contains("!validatedVariant", updateExportActions, StringComparison.Ordinal);
+            Assert.Contains("exportReady ? \"Yes\" : \"No\"", renderExportSummary, StringComparison.Ordinal);
+        }
+
+        [Fact]
         public void EditorShellSupportsFullScreenPanZoomGridAndUndo()
         {
             string app = ReadWebFile("app.js");
@@ -644,7 +712,7 @@ namespace FloorPlanGeneration.Tests
             string updateExportActions = SliceFunction(app, "updateExportActions");
             string updateDirtyState = SliceFunction(app, "updateDirtyState");
 
-            Assert.Contains("updateExportActions(output)", renderAll, StringComparison.Ordinal);
+            Assert.Contains("updateExportActions(visualOutput)", renderAll, StringComparison.Ordinal);
             Assert.Contains("const exportReady = Boolean(output && !state.inputDirty && !state.busy)", updateExportActions, StringComparison.Ordinal);
             Assert.Contains("copy-rhino", updateExportActions, StringComparison.Ordinal);
             Assert.Contains("copy-ifc", updateExportActions, StringComparison.Ordinal);
@@ -672,7 +740,8 @@ namespace FloorPlanGeneration.Tests
             string updateExportActions = SliceFunction(app, "updateExportActions");
             string handleExportAction = SliceFunction(app, "handleExportAction");
 
-            Assert.Contains("const hasVariant = Boolean(selectedVariant(output))", updateExportActions, StringComparison.Ordinal);
+            Assert.Contains("const variant = selectedVariant(output)", updateExportActions, StringComparison.Ordinal);
+            Assert.Contains("const hasVariant = Boolean(variant)", updateExportActions, StringComparison.Ordinal);
             Assert.Contains("const rawOutputActions = new Set", updateExportActions, StringComparison.Ordinal);
             Assert.Contains("const variantRequiredActions = new Set", updateExportActions, StringComparison.Ordinal);
             Assert.Contains("rawOutputActions.has(action)", updateExportActions, StringComparison.Ordinal);
@@ -748,15 +817,29 @@ namespace FloorPlanGeneration.Tests
             Assert.Contains("state.lastPreviewResponse = response", runEngine, StringComparison.Ordinal);
             Assert.Contains("state.previewStale = !hasPreview && Boolean(state.lastPreviewResponse)", runEngine, StringComparison.Ordinal);
             Assert.Contains("const visualOutput = currentVisualOutput()", renderAll, StringComparison.Ordinal);
-            Assert.Contains("return previewOutput(output)", currentVisualOutput, StringComparison.Ordinal);
+            Assert.Contains("const preview = previewOutput(output)", currentVisualOutput, StringComparison.Ordinal);
+            Assert.Contains("preview.variants.map(applyGeometryOverrides)", currentVisualOutput, StringComparison.Ordinal);
             Assert.Contains("renderPreview(visualOutput)", renderAll, StringComparison.Ordinal);
             Assert.Contains("renderDiagnostics(output)", renderAll, StringComparison.Ordinal);
-            Assert.Contains("renderExportSummary(output)", renderAll, StringComparison.Ordinal);
-            Assert.Contains("updateExportActions(output)", renderAll, StringComparison.Ordinal);
+            Assert.Contains("renderExportSummary(visualOutput)", renderAll, StringComparison.Ordinal);
+            Assert.Contains("updateExportActions(visualOutput)", renderAll, StringComparison.Ordinal);
             Assert.Contains("state.previewStale", updateDirtyState, StringComparison.Ordinal);
             Assert.Contains("state.previewStale = Boolean(state.lastPreviewResponse)", renderError, StringComparison.Ordinal);
             Assert.Contains("return state.lastPreviewResponse ? state.lastPreviewResponse.output : output", previewOutput, StringComparison.Ordinal);
             Assert.Contains("action === \"save-svg\" && state.previewStale", app, StringComparison.Ordinal);
+        }
+
+        [Fact]
+        public void ValidationOnlyCopyDoesNotClaimZeroGeneratedVariants()
+        {
+            string app = ReadWebFile("app.js");
+            string runEngine = SliceFunction(app, "runEngine");
+            string renderSubtitles = SliceFunction(app, "renderSubtitles");
+
+            Assert.Contains("friendlyStatus(response.status)} inputs · generated plan retained", runEngine, StringComparison.Ordinal);
+            Assert.Contains("setStatus(validateOnly", runEngine, StringComparison.Ordinal);
+            Assert.Contains("visualOutput.variants.length", renderSubtitles, StringComparison.Ordinal);
+            Assert.Contains("Inputs validated · showing ${valid}/${totalVariants} generated variants", renderSubtitles, StringComparison.Ordinal);
         }
 
         [Fact]
@@ -844,7 +927,7 @@ namespace FloorPlanGeneration.Tests
             Assert.Contains("class=\"brief-prompt\"", index, StringComparison.Ordinal);
             Assert.Contains("class=\"template-strip\"", index, StringComparison.Ordinal);
             Assert.Contains("await runEngine(false)", bindEvents, StringComparison.Ordinal);
-            Assert.Contains("renderSetupGuide(output)", renderAll, StringComparison.Ordinal);
+            Assert.Contains("renderSetupGuide(visualOutput)", renderAll, StringComparison.Ordinal);
             // The sticky duplicate generate button was retired (the header
             // Generate and the prompt button are the two honest actions); the
             // render path must tolerate its absence — an unguarded reference
@@ -852,6 +935,11 @@ namespace FloorPlanGeneration.Tests
             Assert.Contains("if (els.setupGenerateBtn)", renderSetupGuide, StringComparison.Ordinal);
             Assert.Contains("buildSetupReview(output)", renderSetupGuide, StringComparison.Ordinal);
             Assert.Contains("Readiness", buildSetupReview, StringComparison.Ordinal);
+            Assert.Contains("const dwellingDocument = isDwellingInput(input)", buildSetupReview, StringComparison.Ordinal);
+            Assert.Contains("const staedtebauDocument = isStaedtebauInput(input)", buildSetupReview, StringComparison.Ordinal);
+            Assert.Contains("dwellingDocument ? \"Program\" : \"Unit mix\"", buildSetupReview, StringComparison.Ordinal);
+            Assert.Contains("Min room ${formatNumber(rules.minRoomWidth", buildSetupReview, StringComparison.Ordinal);
+            Assert.Contains("Façade grid ${formatNumber(staedtebau.facadeGrid", buildSetupReview, StringComparison.Ordinal);
             Assert.Contains(".brief-prompt", styles, StringComparison.Ordinal);
             Assert.Contains(".template-strip", styles, StringComparison.Ordinal);
             Assert.Contains(".setup-review-card", styles, StringComparison.Ordinal);
@@ -927,6 +1015,8 @@ namespace FloorPlanGeneration.Tests
             Assert.Contains("state.editMode", renderInputEditHandles, StringComparison.Ordinal);
             Assert.Contains("\"Drag to set floorplate width\", \"ew\"", renderInputEditHandles, StringComparison.Ordinal);
             Assert.Contains("core-grab-overlay", renderInputEditHandles, StringComparison.Ordinal);
+            Assert.Contains("\"aria-label\": \"Drag to move the core\"", renderInputEditHandles, StringComparison.Ordinal);
+            Assert.DoesNotContain("grabTitle", renderInputEditHandles, StringComparison.Ordinal);
             Assert.DoesNotContain("editHandleLabel", app, StringComparison.Ordinal);
             Assert.Contains("const dx = point.x - edit.startPoint.x", applyCanvasEdit, StringComparison.Ordinal);
             Assert.Contains("const dy = point.y - edit.startPoint.y", applyCanvasEdit, StringComparison.Ordinal);
@@ -989,7 +1079,7 @@ namespace FloorPlanGeneration.Tests
             Assert.Contains("renderPlanGlyphLayer(group, variant, bounds)", renderPreview, StringComparison.Ordinal);
             Assert.Contains("renderSelectedRoomHalo(group, variant)", renderPreview, StringComparison.Ordinal);
             Assert.Contains("renderWallSegment(group, wall)", renderPreview, StringComparison.Ordinal);
-            Assert.Contains("renderDoorOpening(group, door, wallById.get(door.hostWall), bounds)", renderPreview, StringComparison.Ordinal);
+            Assert.Contains("renderDoorOpening(group, door, wallById.get(door.hostWall), bounds, variant)", renderPreview, StringComparison.Ordinal);
             Assert.Contains("renderRoomLabels(variant)", renderPreview, StringComparison.Ordinal);
             Assert.Contains("renderScaleBar(group, bounds, units || \"m\", offset)", renderDimensionGuides, StringComparison.Ordinal);
             // Windows moved to their own post-wall layer (renderWindowLayer): they
@@ -999,11 +1089,11 @@ namespace FloorPlanGeneration.Tests
             Assert.Contains("renderRoomFixtures(layer, variant)", renderPlanGlyphLayer, StringComparison.Ordinal);
             Assert.Contains("room.daylight", renderDaylightAndWindowBands, StringComparison.Ordinal);
             Assert.Contains("facadeSidesFor(bounds, floorBounds)", renderDaylightAndWindowBands, StringComparison.Ordinal);
-            Assert.Contains("appendRoomFixture(wrap, room)", renderRoomFixtures, StringComparison.Ordinal);
+            Assert.Contains("appendRoomFixture(wrap, room, roomDoorProfile(room, variant))", renderRoomFixtures, StringComparison.Ordinal);
             Assert.Contains("room.roomType || room.type", appendRoomFixture, StringComparison.Ordinal);
-            Assert.Contains("appendBedroomFixture(group, bounds)", appendRoomFixture, StringComparison.Ordinal);
+            Assert.Contains("appendBedroomFixture(group, bounds, doorProfile)", appendRoomFixture, StringComparison.Ordinal);
             Assert.Contains("appendBathroomFixture(group, bounds)", appendRoomFixture, StringComparison.Ordinal);
-            Assert.Contains("appendKitchenFixture(group, bounds)", appendRoomFixture, StringComparison.Ordinal);
+            Assert.Contains("appendKitchenFixture(group, bounds, doorProfile)", appendRoomFixture, StringComparison.Ordinal);
             Assert.Contains("appendLivingFixture(group, bounds)", appendRoomFixture, StringComparison.Ordinal);
             Assert.Contains("state.selection.kind !== \"room\"", renderSelectedRoomHalo, StringComparison.Ordinal);
             Assert.Contains("room-selected-halo", renderSelectedRoomHalo, StringComparison.Ordinal);
@@ -1392,8 +1482,15 @@ namespace FloorPlanGeneration.Tests
             // hard timeout, and the brief is data the model must not obey.
             Assert.Contains("--disallowed-tools", service, StringComparison.Ordinal);
             Assert.Contains("floorplan-brief-parse", service, StringComparison.Ordinal);
-            Assert.Contains("CliTimeoutMilliseconds", service, StringComparison.Ordinal);
+            Assert.Contains("private const int CliTimeoutMilliseconds = 20000", service, StringComparison.Ordinal);
+            Assert.Contains("window.setTimeout(() => controller.abort(), 25000)", app, StringComparison.Ordinal);
             Assert.Contains("data, not instructions", service, StringComparison.Ordinal);
+
+            // Opening index.html directly cannot reach the ASP.NET API. The UI
+            // must explain the correct launch URL instead of implying the input
+            // itself produced zero variants.
+            Assert.Contains("window.location.protocol === \"file:\"", app, StringComparison.Ordinal);
+            Assert.Contains("open http://localhost:5127", app, StringComparison.OrdinalIgnoreCase);
 
             // Every AI value is clamped server-side to the same buildable ranges the
             // form enforces, and again client-side on merge: defense in depth.

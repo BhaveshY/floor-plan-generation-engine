@@ -160,10 +160,12 @@ namespace FloorPlanGeneration.Generation
                 UnitTypeTarget target = _mixPlanner.FindTarget(unit.Type);
                 _roomGenerator.PopulateUnit(unit, corridor, target, style, doorIndex, variant.Diagnostics);
                 variant.Rooms.AddRange(unit.Rooms);
-                variant.DoorsOpenings.Add(_roomGenerator.CreateUnitDoor(unit, corridor, doorIndex++));
-                variant.Walls.AddRange(_roomGenerator.CreateUnitWalls(unit, corridor));
+                List<WallLayout> unitWalls = _roomGenerator.CreateUnitWalls(unit, corridor).ToList();
+                variant.Walls.AddRange(unitWalls);
+                variant.DoorsOpenings.AddRange(_roomGenerator.CreateDoors(unit, corridor, unitWalls));
                 variant.Labels.AddRange(_roomGenerator.CreateLabels(unit));
                 variant.Corridors[0].Connections.Add(unit.Id);
+                doorIndex++;
             }
 
             variant.Topology = BuildTopology(variant, corridorPolygon);

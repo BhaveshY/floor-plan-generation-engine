@@ -59,7 +59,75 @@ namespace FloorPlanGeneration.Generation
             unit.Score = Math.Round(UnitRoomScore(unit, target), 4);
         }
 
-        public DoorOpening CreateUnitDoor(UnitLayout unit, CorridorStrategy corridor, int index)
+        public IEnumerable<DoorOpening> CreateDoors(UnitLayout unit, CorridorStrategy corridor, IReadOnlyList<WallLayout> walls)
+        {
+            List<DoorOpening> doors = new List<DoorOpening>();
+            RoomLayout entryRoom = EntryRoom(unit, corridor);
+            DoorOpening entry = CreateUnitDoor(unit, corridor, entryRoom);
+            doors.Add(entry);
+
+            if (entryRoom == null)
+            {
+                return doors;
+            }
+
+            HashSet<string> connected = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { entryRoom.Id };
+            List<RoomLayout> pending = unit.Rooms
+                .Where(room => !connected.Contains(room.Id))
+                .OrderBy(room => room.Id, StringComparer.OrdinalIgnoreCase)
+                .ToList();
+            int doorIndex = 0;
+            int safety = 0;
+            double minimumSpan = Math.Max(_input.Source.Rules.DoorWidth, 0.7) + 0.3;
+
+            while (pending.Count > 0 && safety++ < unit.Rooms.Count * unit.Rooms.Count)
+            {
+                bool progressed = false;
+                for (int i = 0; i < pending.Count; i++)
+                {
+                    RoomLayout room = pending[i];
+                    RoomLayout host = unit.Rooms
+                        .Where(candidate => connected.Contains(candidate.Id))
+                        .OrderBy(candidate => RoomConnectionPriority(candidate.RoomType))
+                        .ThenBy(candidate => candidate.Id, StringComparer.OrdinalIgnoreCase)
+                        .FirstOrDefault(candidate => TrySharedBoundary(room, candidate, out SharedBoundary shared) && shared.Length >= minimumSpan);
+                    if (host == null || !TrySharedBoundary(room, host, out SharedBoundary boundary))
+                    {
+                        continue;
+                    }
+
+                    Point2 location = boundary.DoorLocation(_input.Source.Rules.DoorWidth);
+                    WallLayout wall = FindHostWall(walls, boundary, location);
+                    if (wall == null)
+                    {
+                        continue;
+                    }
+
+                    doorIndex++;
+                    doors.Add(new DoorOpening
+                    {
+                        Id = "door-" + unit.Id + "-room-" + doorIndex.ToString("00", CultureInfo.InvariantCulture),
+                        Location = location,
+                        Width = Math.Min(_input.Source.Rules.DoorWidth, 0.9),
+                        HostWall = wall.Id,
+                        ConnectsSpaces = new List<string> { host.Id, room.Id }
+                    });
+                    connected.Add(room.Id);
+                    pending.RemoveAt(i);
+                    progressed = true;
+                    break;
+                }
+
+                if (!progressed)
+                {
+                    break;
+                }
+            }
+
+            return doors;
+        }
+
+        private DoorOpening CreateUnitDoor(UnitLayout unit, CorridorStrategy corridor, RoomLayout entryRoom)
         {
             Polygon2 polygon = ToPolygon(unit.Polygon);
             Bounds2 bounds = polygon.Bounds();
@@ -69,14 +137,26 @@ namespace FloorPlanGeneration.Generation
                 double y = Math.Abs(bounds.MinY - corridor.MaxY) <= Math.Abs(bounds.MaxY - corridor.MinY)
                     ? bounds.MinY
                     : bounds.MaxY;
-                location = new Point2((bounds.MinX + bounds.MaxX) * 0.5, y);
+                Bounds2 entryBounds = entryRoom == null ? bounds : ToPolygon(entryRoom.Polygon).Bounds();
+                double half = _input.Source.Rules.DoorWidth * 0.5 + 0.15;
+                double x = Clamp((entryBounds.MinX + entryBounds.MaxX) * 0.5, entryBounds.MinX + half, entryBounds.MaxX - half);
+                location = new Point2(x, y);
             }
             else
             {
                 double x = Math.Abs(bounds.MinX - corridor.MaxX) <= Math.Abs(bounds.MaxX - corridor.MinX)
                     ? bounds.MinX
                     : bounds.MaxX;
-                location = new Point2(x, (bounds.MinY + bounds.MaxY) * 0.5);
+                Bounds2 entryBounds = entryRoom == null ? bounds : ToPolygon(entryRoom.Polygon).Bounds();
+                double half = _input.Source.Rules.DoorWidth * 0.5 + 0.15;
+                double y = Clamp((entryBounds.MinY + entryBounds.MaxY) * 0.5, entryBounds.MinY + half, entryBounds.MaxY - half);
+                location = new Point2(x, y);
+            }
+
+            List<string> connects = new List<string> { unit.Id, corridor.Id };
+            if (entryRoom != null)
+            {
+                connects.Add(entryRoom.Id);
             }
 
             return new DoorOpening
@@ -85,8 +165,135 @@ namespace FloorPlanGeneration.Generation
                 Location = location,
                 Width = _input.Source.Rules.DoorWidth,
                 HostWall = EntryWallId(unit.Id, polygon, corridor),
-                ConnectsSpaces = new List<string> { unit.Id, corridor.Id }
+                ConnectsSpaces = connects
             };
+        }
+
+        private RoomLayout EntryRoom(UnitLayout unit, CorridorStrategy corridor)
+        {
+            Bounds2 unitBounds = ToPolygon(unit.Polygon).Bounds();
+            double minimumSpan = Math.Max(_input.Source.Rules.DoorWidth, 0.7) + 0.3;
+            return unit.Rooms
+                .Where(room => RoomTouchesEntry(room, unitBounds, corridor, minimumSpan))
+                .OrderBy(room => EntryRoomPriority(room.RoomType))
+                .ThenBy(room => room.Id, StringComparer.OrdinalIgnoreCase)
+                .FirstOrDefault();
+        }
+
+        private bool RoomTouchesEntry(RoomLayout room, Bounds2 unitBounds, CorridorStrategy corridor, double minimumSpan)
+        {
+            Bounds2 roomBounds = ToPolygon(room.Polygon).Bounds();
+            if (corridor.Orientation == CorridorOrientation.Horizontal)
+            {
+                double entryY = Math.Abs(unitBounds.MinY - corridor.MaxY) <= Math.Abs(unitBounds.MaxY - corridor.MinY)
+                    ? unitBounds.MinY
+                    : unitBounds.MaxY;
+                bool touches = Math.Abs(roomBounds.MinY - entryY) <= _tolerance || Math.Abs(roomBounds.MaxY - entryY) <= _tolerance;
+                return touches && roomBounds.Width >= minimumSpan;
+            }
+
+            double entryX = Math.Abs(unitBounds.MinX - corridor.MaxX) <= Math.Abs(unitBounds.MaxX - corridor.MinX)
+                ? unitBounds.MinX
+                : unitBounds.MaxX;
+            bool touchesEntry = Math.Abs(roomBounds.MinX - entryX) <= _tolerance || Math.Abs(roomBounds.MaxX - entryX) <= _tolerance;
+            return touchesEntry && roomBounds.Height >= minimumSpan;
+        }
+
+        private static int EntryRoomPriority(string roomType)
+        {
+            string type = (roomType ?? string.Empty).ToLowerInvariant();
+            if (type.Contains("foyer")) return 0;
+            if (type.Contains("kitchen")) return 1;
+            if (type.Contains("living")) return 2;
+            if (type.Contains("bed")) return 3;
+            if (type.Contains("bath") || type.Contains("wc")) return 5;
+            return 4;
+        }
+
+        private static int RoomConnectionPriority(string roomType)
+        {
+            string type = (roomType ?? string.Empty).ToLowerInvariant();
+            if (type.Contains("foyer")) return 0;
+            if (type.Contains("living")) return 1;
+            if (type.Contains("kitchen")) return 2;
+            if (type.Contains("bed")) return 3;
+            return 4;
+        }
+
+        private WallLayout FindHostWall(IReadOnlyList<WallLayout> walls, SharedBoundary boundary, Point2 location)
+        {
+            return (walls ?? Array.Empty<WallLayout>())
+                .Where(wall => string.Equals(wall.LayerType, "room_partition", StringComparison.OrdinalIgnoreCase))
+                .FirstOrDefault(wall => boundary.Contains(wall.Centerline, location, _tolerance));
+        }
+
+        private bool TrySharedBoundary(RoomLayout first, RoomLayout second, out SharedBoundary boundary)
+        {
+            Bounds2 a = ToPolygon(first.Polygon).Bounds();
+            Bounds2 b = ToPolygon(second.Polygon).Bounds();
+            double yMin = Math.Max(a.MinY, b.MinY);
+            double yMax = Math.Min(a.MaxY, b.MaxY);
+            if (yMax - yMin > _tolerance && (Math.Abs(a.MaxX - b.MinX) <= _tolerance || Math.Abs(b.MaxX - a.MinX) <= _tolerance))
+            {
+                boundary = new SharedBoundary(true, Math.Abs(a.MaxX - b.MinX) <= _tolerance ? a.MaxX : b.MaxX, yMin, yMax);
+                return true;
+            }
+
+            double xMin = Math.Max(a.MinX, b.MinX);
+            double xMax = Math.Min(a.MaxX, b.MaxX);
+            if (xMax - xMin > _tolerance && (Math.Abs(a.MaxY - b.MinY) <= _tolerance || Math.Abs(b.MaxY - a.MinY) <= _tolerance))
+            {
+                boundary = new SharedBoundary(false, Math.Abs(a.MaxY - b.MinY) <= _tolerance ? a.MaxY : b.MaxY, xMin, xMax);
+                return true;
+            }
+
+            boundary = null;
+            return false;
+        }
+
+        private sealed class SharedBoundary
+        {
+            public SharedBoundary(bool vertical, double constant, double minimum, double maximum)
+            {
+                Vertical = vertical;
+                Constant = constant;
+                Minimum = minimum;
+                Maximum = maximum;
+            }
+
+            public bool Vertical { get; }
+            public double Constant { get; }
+            public double Minimum { get; }
+            public double Maximum { get; }
+            public double Length => Maximum - Minimum;
+
+            public Point2 DoorLocation(double width)
+            {
+                double half = width * 0.5 + 0.15;
+                double along = Clamp((Minimum + Maximum) * 0.5, Minimum + half, Maximum - half);
+                return Vertical ? new Point2(Constant, along) : new Point2(along, Constant);
+            }
+
+            public bool Contains(LineInput line, Point2 location, double tolerance)
+            {
+                if (line == null || line.Start == null || line.End == null)
+                {
+                    return false;
+                }
+
+                if (Vertical)
+                {
+                    double lineMin = Math.Min(line.Start.Y, line.End.Y);
+                    double lineMax = Math.Max(line.Start.Y, line.End.Y);
+                    return Math.Abs(line.Start.X - Constant) <= tolerance && Math.Abs(line.End.X - Constant) <= tolerance &&
+                        location.Y >= lineMin - tolerance && location.Y <= lineMax + tolerance;
+                }
+
+                double spanMin = Math.Min(line.Start.X, line.End.X);
+                double spanMax = Math.Max(line.Start.X, line.End.X);
+                return Math.Abs(line.Start.Y - Constant) <= tolerance && Math.Abs(line.End.Y - Constant) <= tolerance &&
+                    location.X >= spanMin - tolerance && location.X <= spanMax + tolerance;
+            }
         }
 
         public IEnumerable<WallLayout> CreateUnitWalls(UnitLayout unit, CorridorStrategy corridor)

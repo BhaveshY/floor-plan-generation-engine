@@ -603,8 +603,9 @@ namespace FloorPlanGeneration
                 }
             }
 
-            foreach (RoomLayout room in variant.Rooms)
+            for (int i = 0; i < variant.Rooms.Count; i++)
             {
+                RoomLayout room = variant.Rooms[i];
                 Polygon2 roomPolygon = ToPolygon(room.Polygon);
                 bool hasUnit = unitPolygons.ContainsKey(room.UnitId);
                 AddCheck(report, "room_has_unit", hasUnit, "error", "Room references an unknown unit.", room.Id);
@@ -620,6 +621,23 @@ namespace FloorPlanGeneration
                 }
 
                 AddCheck(report, "room_area_positive", room.Area > tolerance, "error", "Room area must be positive.", room.Id);
+                for (int j = i + 1; j < variant.Rooms.Count; j++)
+                {
+                    RoomLayout other = variant.Rooms[j];
+                    if (!string.Equals(room.UnitId, other.UnitId, StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+
+                    AddCheck(
+                        report,
+                        "room_non_overlap",
+                        !GeometryPredicates.PolygonsOverlapArea(roomPolygon, ToPolygon(other.Polygon), tolerance),
+                        "error",
+                        "Rooms within a unit must not overlap.",
+                        room.Id + "/" + other.Id);
+                }
+
                 if (RequiresDaylight(room, input.Source.Rules))
                 {
                     AddCheck(
@@ -634,8 +652,19 @@ namespace FloorPlanGeneration
 
             foreach (UnitLayout unit in variant.Units)
             {
-                bool hasDoor = variant.DoorsOpenings.Any(d => d.ConnectsSpaces.Contains(unit.Id));
+                bool hasDoor = HasRequiredUnitDoor(unit, variant.DoorsOpenings, variant.Corridors, input.Source);
                 AddCheck(report, "unit_has_door", hasDoor, "error", "Unit must have a door/opening connection.", unit.Id);
+                if (!staedtebau)
+                {
+                    double roomArea = unit.Rooms.Sum(room => room.Area);
+                    AddCheck(
+                        report,
+                        "unit_room_area_reconciles",
+                        Math.Abs(roomArea - unit.Area) <= Math.Max(tolerance, unit.Area * 0.0001),
+                        "error",
+                        "Room areas must reconcile to the containing unit area.",
+                        unit.Id);
+                }
             }
 
             HashSet<string> wallIds = new HashSet<string>(variant.Walls.Select(w => w.Id), StringComparer.OrdinalIgnoreCase);
@@ -657,6 +686,32 @@ namespace FloorPlanGeneration
                     door.ConnectsSpaces.Count >= 2 &&
                     door.ConnectsSpaces.All(id => knownSpaceIds.Contains(id));
                 AddCheck(report, "door_connects_known_spaces", connectsKnownSpaces, "error", "Door/opening must connect known spaces.", door.Id);
+                WallLayout hostWall = variant.Walls.FirstOrDefault(wall => string.Equals(wall.Id, door.HostWall, StringComparison.OrdinalIgnoreCase));
+                AddCheck(
+                    report,
+                    "door_fits_host_wall",
+                    hostWall != null && DoorFitsHostWall(door, hostWall, tolerance),
+                    "error",
+                    "Door opening must lie on its host wall with enough clear wall span for its width.",
+                    door.Id);
+            }
+
+            if (!staedtebau)
+            {
+                HashSet<string> reachable = ReachableSpaces(variant, IsSingleDwelling(input.Source));
+                foreach (RoomLayout room in variant.Rooms)
+                {
+                    bool hasRoomDoor = variant.DoorsOpenings.Any(door =>
+                        door.ConnectsSpaces != null && door.ConnectsSpaces.Contains(room.Id, StringComparer.OrdinalIgnoreCase));
+                    AddCheck(report, "room_has_door", hasRoomDoor, "error", "Every room must have a physical door connection.", room.Id);
+                    AddCheck(
+                        report,
+                        "room_reachable",
+                        reachable.Contains(room.Id),
+                        "error",
+                        "Every room must be reachable from the dwelling entry or shared corridor through doors.",
+                        room.Id);
+                }
             }
 
             AddCheck(
@@ -1230,6 +1285,94 @@ namespace FloorPlanGeneration
                 MaxArea = maximumArea,
                 Weight = 1.0
             };
+        }
+
+        private static bool HasRequiredUnitDoor(
+            UnitLayout unit,
+            IReadOnlyList<DoorOpening> doors,
+            IReadOnlyList<CorridorLayout> corridors,
+            EngineInput input)
+        {
+            if (IsSingleDwelling(input) || IsStaedtebau(input))
+            {
+                return doors.Any(door => door.ConnectsSpaces != null &&
+                    door.ConnectsSpaces.Contains(unit.Id, StringComparer.OrdinalIgnoreCase));
+            }
+
+            HashSet<string> corridorIds = new HashSet<string>(corridors.Select(corridor => corridor.Id), StringComparer.OrdinalIgnoreCase);
+            return doors.Any(door => door.ConnectsSpaces != null &&
+                door.ConnectsSpaces.Contains(unit.Id, StringComparer.OrdinalIgnoreCase) &&
+                door.ConnectsSpaces.Any(corridorIds.Contains));
+        }
+
+        private static HashSet<string> ReachableSpaces(LayoutVariant variant, bool singleDwelling)
+        {
+            HashSet<string> reachable = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            Queue<string> pending = new Queue<string>();
+            IEnumerable<string> starts = singleDwelling
+                ? variant.Units.Select(unit => unit.Id)
+                : variant.Corridors.Select(corridor => corridor.Id);
+            foreach (string start in starts)
+            {
+                if (reachable.Add(start))
+                {
+                    pending.Enqueue(start);
+                }
+            }
+
+            while (pending.Count > 0)
+            {
+                string current = pending.Dequeue();
+                foreach (DoorOpening door in variant.DoorsOpenings)
+                {
+                    if (door.ConnectsSpaces == null || !door.ConnectsSpaces.Contains(current, StringComparer.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+
+                    foreach (string connected in door.ConnectsSpaces)
+                    {
+                        if (reachable.Add(connected))
+                        {
+                            pending.Enqueue(connected);
+                        }
+                    }
+                }
+            }
+
+            return reachable;
+        }
+
+        private static bool DoorFitsHostWall(DoorOpening door, WallLayout wall, double tolerance)
+        {
+            if (door == null || door.Location == null || wall == null || wall.Centerline == null ||
+                wall.Centerline.Start == null || wall.Centerline.End == null || door.Width <= 0.0)
+            {
+                return false;
+            }
+
+            Point2 start = wall.Centerline.Start;
+            Point2 end = wall.Centerline.End;
+            double dx = end.X - start.X;
+            double dy = end.Y - start.Y;
+            double lengthSquared = dx * dx + dy * dy;
+            if (lengthSquared <= tolerance * tolerance)
+            {
+                return false;
+            }
+
+            double length = Math.Sqrt(lengthSquared);
+            double projection = ((door.Location.X - start.X) * dx + (door.Location.Y - start.Y) * dy) / lengthSquared;
+            double closestX = start.X + projection * dx;
+            double closestY = start.Y + projection * dy;
+            double distance = Math.Sqrt(
+                (door.Location.X - closestX) * (door.Location.X - closestX) +
+                (door.Location.Y - closestY) * (door.Location.Y - closestY));
+            double along = projection * length;
+            double halfWidth = door.Width * 0.5;
+            return distance <= Math.Max(tolerance, 0.02) &&
+                along + tolerance >= halfWidth &&
+                length - along + tolerance >= halfWidth;
         }
 
         private static void AddCheck(ValidationReport report, string name, bool passed, string severity, string reason, string sourceId)

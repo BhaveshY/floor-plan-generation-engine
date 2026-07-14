@@ -183,7 +183,10 @@ async function init() {
   } catch (error) {
     els.sampleSelect.innerHTML = '<option value="">Manual input</option>';
     setInput(ensureInputShape({ project: { id: "manual-project", name: "Manual Floor Plan" } }));
-    renderError("startup_failed", `The web app could not load its starter data. ${error.message}`);
+    const startupMessage = window.location.protocol === "file:"
+      ? "This page was opened directly from disk, so its API is unavailable. Start the web app, then open http://localhost:5127."
+      : `The web app could not load its starter data. ${error.message}`;
+    renderError("startup_failed", startupMessage);
     setStatus("Starter data unavailable");
     return;
   }
@@ -1159,7 +1162,9 @@ function refreshAiAssistLabel() {
 // intent object or null; the caller falls back to the heuristic parse on null.
 async function requestAiIntent(text) {
   const controller = new AbortController();
-  const timer = window.setTimeout(() => controller.abort(), 130000);
+  // The server gives a local AI CLI 20 seconds. Keep a small transport grace
+  // period, then fall back to the built-in parser so this button always works.
+  const timer = window.setTimeout(() => controller.abort(), 25000);
   try {
     const response = await fetch("/api/prompt/parse", {
       method: "POST",
@@ -1573,7 +1578,9 @@ async function runEngine(validateOnly) {
       state.staleReason = state.previewStale ? "zero-valid" : "";
     }
     state.inputDirty = false;
-    setStatus(`${friendlyStatus(response.status)} · ${response.validVariantCount}/${response.variantCount} valid variants`);
+    setStatus(validateOnly
+      ? `${friendlyStatus(response.status)} inputs · generated plan retained`
+      : `${friendlyStatus(response.status)} · ${response.validVariantCount}/${response.variantCount} valid variants`);
     renderAll();
   } catch (error) {
     if (runId === state.runSerial) {
@@ -1596,7 +1603,7 @@ function renderAll() {
   const output = state.response ? state.response.output : null;
   const visualOutput = currentVisualOutput();
   syncSelection(visualOutput);
-  renderSetupGuide(output);
+  renderSetupGuide(visualOutput);
   renderVariantSelect(visualOutput);
   renderPreview(visualOutput);
   renderPlanTitleBlock(visualOutput);
@@ -1604,7 +1611,7 @@ function renderAll() {
   renderVariants(visualOutput);
   renderDiagnostics(output);
   renderAreaSummary(visualOutput);
-  renderExportSummary(output);
+  renderExportSummary(visualOutput);
   renderSchedule(visualOutput);
   // Checks describe the plan on canvas (the kept preview), so a validate-only
   // run refreshes diagnostics above without wiping the panel below.
@@ -1615,9 +1622,9 @@ function renderAll() {
   updateDirtyState();
   updateCanvasUi(visualOutput);
 
-  els.outputJson.textContent = output ? JSON.stringify(output, null, 2) : "";
+  els.outputJson.textContent = visualOutput ? JSON.stringify(visualOutput, null, 2) : "";
   els.cliCommand.textContent = buildCliCommand();
-  updateExportActions(output);
+  updateExportActions(visualOutput);
 }
 
 function renderAreaSummary(output) {
@@ -1671,7 +1678,15 @@ function renderAreaSummary(output) {
 
 function currentVisualOutput() {
   const output = state.response ? state.response.output : null;
-  return previewOutput(output);
+  const preview = previewOutput(output);
+  if (!preview || !Array.isArray(preview.variants)) {
+    return preview;
+  }
+
+  return {
+    ...preview,
+    variants: preview.variants.map(applyGeometryOverrides)
+  };
 }
 
 // The empty canvas explains itself. A failed run is a dead end only if the
@@ -1748,7 +1763,9 @@ function hasUsableVariantGeometry(variant) {
 
 function updateExportActions(output) {
   const exportReady = Boolean(output && !state.inputDirty && !state.busy);
-  const hasVariant = Boolean(selectedVariant(output));
+  const variant = selectedVariant(output);
+  const hasVariant = Boolean(variant);
+  const validatedVariant = Boolean(variant && variant.validation && variant.validation.passed === true);
   const hasPreview = Boolean(els.planSvg.childElementCount);
   const staleGeneratedPreview = Boolean(state.previewStale);
   const rawOutputActions = new Set([
@@ -1776,7 +1793,7 @@ function updateExportActions(output) {
     }
 
     if (variantRequiredActions.has(action)) {
-      button.disabled = !exportReady || !hasVariant;
+      button.disabled = !exportReady || !hasVariant || !validatedVariant;
     }
   });
   els.saveSvgBtn.disabled = !exportReady || !hasPreview || staleGeneratedPreview || state.viewMode === "model3d";
@@ -1802,11 +1819,24 @@ function buildSetupReview(output) {
   const core = firstCore(input);
   const coreBounds = core && core.polygon ? boundsOfPoints(core.polygon.points) : null;
   const rules = input.rules || {};
+  const dwellingDocument = isDwellingInput(input);
+  const staedtebauDocument = isStaedtebauInput(input);
+  const staedtebau = input.staedtebau || {};
   const targets = input.program && Array.isArray(input.program.targetUnitTypes) ? input.program.targetUnitTypes : [];
   const mix = targets
     .filter((target) => Number(target.targetRatio) > 0)
     .map((target) => `${shortUnitType(target.type)} ${Math.round(Number(target.targetRatio) * 100)}%`)
     .join(", ");
+  const programSummary = dwellingDocument
+    ? displayUnitType(targets.length ? targets[0].type : "dwelling")
+    : staedtebauDocument
+      ? targets.map((target) => `${shortUnitType(target.type)} ${formatNumber(target.targetArea, 0)} m²`).join(", ")
+      : mix || "No target mix";
+  const ruleSummary = dwellingDocument
+    ? `Min room ${formatNumber(rules.minRoomWidth, 1)} m · door ${formatNumber(rules.doorWidth, 1)} m`
+    : staedtebauDocument
+      ? `Façade grid ${formatNumber(staedtebau.facadeGrid, 2)} m · corridor ${formatNumber(staedtebau.corridorWidth, 1)} m`
+      : `Corridor ${formatNumber(rules.minCorridorWidth, 1)} m, min unit ${formatNumber(rules.minUnitArea, 0)} m²`;
   const variant = selectedVariant(output);
   const checks = variant && variant.validation && Array.isArray(variant.validation.checks) ? variant.validation.checks : [];
   const failedChecks = checks.filter((check) => !check.passed);
@@ -1816,7 +1846,7 @@ function buildSetupReview(output) {
   const readiness = state.inputDirty
     ? "Edits pending"
     : output && variant
-      ? `${friendlyStatus(output.status)} · ${variant.units.length} ${variant.units.length === 1 ? "unit" : "units"}`
+      ? `${friendlyStatus(variant.status)} · ${variant.units.length} ${variant.units.length === 1 ? "unit" : "units"}`
       : "Ready to generate";
 
   const rows = [
@@ -1834,8 +1864,8 @@ function buildSetupReview(output) {
           `${formatNumber(coreBounds.minX, 1)}, ${formatNumber(coreBounds.minY, 1)}`
         : "No core"
     ],
-    ["Rules", `Corridor ${formatNumber(rules.minCorridorWidth, 1)} m, min unit ${formatNumber(rules.minUnitArea, 0)} m²`],
-    ["Unit mix", mix || "No target mix"],
+    ["Rules", ruleSummary],
+    [dwellingDocument ? "Program" : "Unit mix", programSummary],
     ["Readiness", readiness]
   ];
 
@@ -1910,11 +1940,18 @@ function renderSubtitles(output, visualOutput = output) {
   }
 
   const variant = selectedVariant(visualOutput);
-  const valid = output.variants ? output.variants.filter((v) => v.validation && v.validation.passed).length : 0;
+  const valid = visualOutput && visualOutput.variants
+    ? visualOutput.variants.filter((v) => v.validation && v.validation.passed).length
+    : 0;
   const summary = diagnosticSummary(output);
   const diagnosticText = diagnosticSubtitleText(summary);
-  const totalVariants = output.variants ? output.variants.length : 0;
-  const resultStatus = `${friendlyStatus(output.status)} · ${valid}/${totalVariants} valid`;
+  const totalVariants = visualOutput && visualOutput.variants ? visualOutput.variants.length : 0;
+  const edited = variant && variant.editState && variant.editState.manual;
+  const resultStatus = output.status === "validated" && totalVariants > 0
+    ? `Inputs validated · showing ${valid}/${totalVariants} generated variants`
+    : edited
+      ? `Edited plan · ${valid}/${totalVariants} engine-validated`
+      : `${friendlyStatus(output.status)} · ${valid}/${totalVariants} valid`;
   els.resultSubtitle.textContent = diagnosticText
     ? `${resultStatus}, ${diagnosticText}`
     : resultStatus;
@@ -1924,7 +1961,9 @@ function renderSubtitles(output, visualOutput = output) {
   }
 
   const metrics = variant.metrics || {};
-  els.planSubtitle.textContent = `${variant.variantId} · score ${formatNumber(metrics.score, 3)} · net/gross ${formatNumber(metrics.netGrossRatio, 3)}`;
+  const scoreLabel = edited ? "base score" : "score";
+  els.planSubtitle.textContent = `${variant.variantId} · ${scoreLabel} ${formatNumber(metrics.score, 3)} · ` +
+    `net/gross ${formatNumber(metrics.netGrossRatio, 3)}`;
 }
 
 function renderVariantSelect(output) {
@@ -2099,7 +2138,7 @@ function renderPreview(output) {
       renderWallSegment(group, wall);
     });
     (variant.doorsOpenings || []).forEach((door) => {
-      renderDoorOpening(group, door, wallById.get(door.hostWall), bounds);
+      renderDoorOpening(group, door, wallById.get(door.hostWall), bounds, variant);
     });
     renderWindowLayer(group, variant, bounds);
     if ((state.graphVisible && state.viewMode === "plan") || state.viewMode === "logic") {
@@ -3511,7 +3550,7 @@ function renderRoomFixtures(layer, variant) {
   (variant.rooms || []).forEach((room) => {
     // Per-room wrapper so a live drag can fade exactly this room's furniture.
     const wrap = svgEl("g", { "data-room-ref": String((room && room.id) || "") });
-    appendRoomFixture(wrap, room);
+    appendRoomFixture(wrap, room, roomDoorProfile(room, variant));
     if (wrap.childElementCount > 0) {
       fixtures.appendChild(wrap);
     }
@@ -3521,7 +3560,7 @@ function renderRoomFixtures(layer, variant) {
   }
 }
 
-function appendRoomFixture(group, room) {
+function appendRoomFixture(group, room, doorProfile = { sides: new Set(), locations: [], leafSegments: [] }) {
   const bounds = roomVisualBounds(room);
   if (!bounds || bounds.width < 0.75 || bounds.height < 0.75) {
     return;
@@ -3529,11 +3568,11 @@ function appendRoomFixture(group, room) {
 
   const type = String(room && (room.roomType || room.type || "")).toLowerCase();
   if (type.includes("bed")) {
-    appendBedroomFixture(group, bounds);
+    appendBedroomFixture(group, bounds, doorProfile);
   } else if (type.includes("bath") || type.includes("wc")) {
     appendBathroomFixture(group, bounds);
   } else if (type.includes("kitchen")) {
-    appendKitchenFixture(group, bounds);
+    appendKitchenFixture(group, bounds, doorProfile);
   } else if (type.includes("living") || type.includes("dining")) {
     appendLivingFixture(group, bounds);
   } else if (type.includes("balcony") || type.includes("terrace")) {
@@ -3545,7 +3584,7 @@ function appendRoomFixture(group, room) {
   }
 }
 
-function appendBedroomFixture(group, bounds) {
+function appendBedroomFixture(group, bounds, doorProfile = { sides: new Set(), locations: [], leafSegments: [] }) {
   const inner = insetBounds(bounds, fixturePadding(bounds));
   if (inner.width < 0.6 || inner.height < 0.6) {
     return;
@@ -3556,6 +3595,9 @@ function appendBedroomFixture(group, bounds) {
   const w = inner.width;
   const h = inner.height;
   const roomy = w * h >= 9;
+  const reverseBed = horizontal
+    ? bedroomDoorPrefersOppositeSide(inner, doorProfile, "left", "right")
+    : bedroomDoorPrefersOppositeSide(inner, doorProfile, "bottom", "top");
 
   if (roomy) {
     const r = Math.min(w, h) * 0.08;
@@ -3567,22 +3609,32 @@ function appendBedroomFixture(group, bounds) {
   const bandH = horizontal ? h : h * 0.82;
   const bedW = horizontal ? bandW * 0.5 : bandW * 0.6;
   const bedH = horizontal ? bandH * 0.66 : bandH * 0.5;
-  const bedX = horizontal ? x0 : x0 + (bandW - bedW) / 2;
-  const bedY = horizontal ? y0 + (bandH - bedH) / 2 : y0;
+  const bedX = horizontal
+    ? reverseBed ? x0 + w - bedW : x0
+    : x0 + (bandW - bedW) / 2;
+  const bedY = horizontal
+    ? y0 + (bandH - bedH) / 2
+    : reverseBed ? y0 + h - bedH : y0;
   appendFixtureRect(group, bedX, bedY, bedW, bedH, "fixture-bed", roundedAttr(0.09));
 
   // Headboard strip, a turned-down duvet fold line, and two pillows at the head.
   const head = Math.max(Math.min(bedW, bedH) * 0.14, 0.07);
   if (horizontal) {
-    appendFixtureRect(group, bedX, bedY, head, bedH, "fixture-headboard");
-    appendFixtureLine(group, bedX + bedW * 0.68, bedY, bedX + bedW * 0.68, bedY + bedH);
-    appendFixtureRect(group, bedX + head * 1.3, bedY + bedH * 0.1, bedW * 0.17, bedH * 0.33, "fixture-pillow", roundedAttr(0.05));
-    appendFixtureRect(group, bedX + head * 1.3, bedY + bedH * 0.57, bedW * 0.17, bedH * 0.33, "fixture-pillow", roundedAttr(0.05));
+    const headX = reverseBed ? bedX + bedW - head : bedX;
+    const pillowX = reverseBed ? bedX + bedW - head * 1.3 - bedW * 0.17 : bedX + head * 1.3;
+    const foldX = reverseBed ? bedX + bedW * 0.32 : bedX + bedW * 0.68;
+    appendFixtureRect(group, headX, bedY, head, bedH, "fixture-headboard");
+    appendFixtureLine(group, foldX, bedY, foldX, bedY + bedH);
+    appendFixtureRect(group, pillowX, bedY + bedH * 0.1, bedW * 0.17, bedH * 0.33, "fixture-pillow", roundedAttr(0.05));
+    appendFixtureRect(group, pillowX, bedY + bedH * 0.57, bedW * 0.17, bedH * 0.33, "fixture-pillow", roundedAttr(0.05));
   } else {
-    appendFixtureRect(group, bedX, bedY, bedW, head, "fixture-headboard");
-    appendFixtureLine(group, bedX, bedY + bedH * 0.68, bedX + bedW, bedY + bedH * 0.68);
-    appendFixtureRect(group, bedX + bedW * 0.1, bedY + head * 1.3, bedW * 0.33, bedH * 0.17, "fixture-pillow", roundedAttr(0.05));
-    appendFixtureRect(group, bedX + bedW * 0.57, bedY + head * 1.3, bedW * 0.33, bedH * 0.17, "fixture-pillow", roundedAttr(0.05));
+    const headY = reverseBed ? bedY + bedH - head : bedY;
+    const pillowY = reverseBed ? bedY + bedH - head * 1.3 - bedH * 0.17 : bedY + head * 1.3;
+    const foldY = reverseBed ? bedY + bedH * 0.32 : bedY + bedH * 0.68;
+    appendFixtureRect(group, bedX, headY, bedW, head, "fixture-headboard");
+    appendFixtureLine(group, bedX, foldY, bedX + bedW, foldY);
+    appendFixtureRect(group, bedX + bedW * 0.1, pillowY, bedW * 0.33, bedH * 0.17, "fixture-pillow", roundedAttr(0.05));
+    appendFixtureRect(group, bedX + bedW * 0.57, pillowY, bedW * 0.33, bedH * 0.17, "fixture-pillow", roundedAttr(0.05));
   }
 
   // Nightstands beside the head, sized to the gap so they stay inside the room.
@@ -3591,29 +3643,72 @@ function appendBedroomFixture(group, bounds) {
       const gap = (bandH - bedH) / 2;
       const ns = Math.min(gap * 0.8, bedW * 0.22);
       if (ns > 0.16) {
-        appendFixtureRect(group, bedX, bedY - gap / 2 - ns / 2, ns, ns, "fixture-nightstand");
-        appendFixtureRect(group, bedX, bedY + bedH + gap / 2 - ns / 2, ns, ns, "fixture-nightstand");
+        const nightstandX = reverseBed ? bedX + bedW - ns : bedX;
+        appendFixtureRect(group, nightstandX, bedY - gap / 2 - ns / 2, ns, ns, "fixture-nightstand");
+        appendFixtureRect(group, nightstandX, bedY + bedH + gap / 2 - ns / 2, ns, ns, "fixture-nightstand");
       }
     } else {
       const gap = (bandW - bedW) / 2;
       const ns = Math.min(gap * 0.8, bedH * 0.22);
       if (ns > 0.16) {
-        appendFixtureRect(group, bedX - gap / 2 - ns / 2, bedY, ns, ns, "fixture-nightstand");
-        appendFixtureRect(group, bedX + bedW + gap / 2 - ns / 2, bedY, ns, ns, "fixture-nightstand");
+        const nightstandY = reverseBed ? bedY + bedH - ns : bedY;
+        appendFixtureRect(group, bedX - gap / 2 - ns / 2, nightstandY, ns, ns, "fixture-nightstand");
+        appendFixtureRect(group, bedX + bedW + gap / 2 - ns / 2, nightstandY, ns, ns, "fixture-nightstand");
       }
     }
   }
 
-  // Wardrobe filling the reserved wall band, with sliding-door split lines.
-  if (horizontal) {
-    const wx = x0 + w * 0.86;
+  // Wardrobes use the reserved wall band only when no door leaf crosses it;
+  // otherwise they relocate to the clearest perpendicular wall.
+  const defaultWardrobe = horizontal
+    ? { minX: x0 + w * 0.86, minY: y0 + h * 0.06, maxX: x0 + w * 0.98, maxY: y0 + h * 0.94 }
+    : { minX: x0 + w * 0.06, minY: y0 + h * 0.86, maxX: x0 + w * 0.94, maxY: y0 + h * 0.98 };
+  const wardrobeBlocked = (doorProfile.leafSegments || [])
+    .some((segment) => segmentIntersectsRect(segment, defaultWardrobe, 0.04));
+  if (horizontal && !reverseBed && !wardrobeBlocked) {
+    const wx = defaultWardrobe.minX;
     appendFixtureRect(group, wx, y0 + h * 0.06, w * 0.12, h * 0.88, "fixture-wardrobe");
     appendDoorSplits(group, wx, y0 + h * 0.06, w * 0.12, h * 0.88, false, 3);
-  } else {
-    const wy = y0 + h * 0.86;
+  } else if (!horizontal && !reverseBed && !wardrobeBlocked) {
+    const wy = defaultWardrobe.minY;
     appendFixtureRect(group, x0 + w * 0.06, wy, w * 0.88, h * 0.12, "fixture-wardrobe");
     appendDoorSplits(group, x0 + w * 0.06, wy, w * 0.88, h * 0.12, true, 3);
+  } else if (horizontal) {
+    const wardrobeSide = bedroomClearSide(inner, doorProfile, ["bottom", "top"]);
+    const wy = wardrobeSide === "top" ? y0 + h * 0.86 : y0 + h * 0.02;
+    appendFixtureRect(group, x0 + w * 0.28, wy, w * 0.44, h * 0.12, "fixture-wardrobe");
+    appendDoorSplits(group, x0 + w * 0.28, wy, w * 0.44, h * 0.12, true, 2);
+  } else {
+    const wardrobeSide = bedroomClearSide(inner, doorProfile, ["left", "right"]);
+    const wx = wardrobeSide === "right" ? x0 + w * 0.86 : x0 + w * 0.02;
+    appendFixtureRect(group, wx, y0 + h * 0.29, w * 0.12, h * 0.42, "fixture-wardrobe");
+    appendDoorSplits(group, wx, y0 + h * 0.29, w * 0.12, h * 0.42, false, 2);
   }
+}
+
+function bedroomDoorPrefersOppositeSide(bounds, doorProfile, defaultSide, oppositeSide) {
+  const sides = doorProfile && doorProfile.sides ? doorProfile.sides : new Set();
+  if (sides.has(defaultSide) && !sides.has(oppositeSide)) {
+    return true;
+  }
+  if (!sides.has(defaultSide)) {
+    return false;
+  }
+  return bedroomClearSide(bounds, doorProfile, [defaultSide, oppositeSide]) === oppositeSide;
+}
+
+function bedroomClearSide(bounds, doorProfile, candidates) {
+  const sides = doorProfile && doorProfile.sides ? doorProfile.sides : new Set();
+  const locations = doorProfile && Array.isArray(doorProfile.locations) ? doorProfile.locations : [];
+  return candidates
+    .map((side) => ({
+      side,
+      blocked: sides.has(side),
+      clearance: locations.length
+        ? Math.min(...locations.map((point) => distanceToRoomSide(point, bounds, side)))
+        : 0
+    }))
+    .sort((a, b) => Number(a.blocked) - Number(b.blocked) || b.clearance - a.clearance)[0].side;
 }
 
 function appendBathroomFixture(group, bounds) {
@@ -3653,32 +3748,184 @@ function appendBathroomFixture(group, bounds) {
   }
 }
 
-function appendKitchenFixture(group, bounds) {
+function appendKitchenFixture(group, bounds, doorProfile = { sides: new Set(), locations: [], leafSegments: [] }) {
   const inner = insetBounds(bounds, fixturePadding(bounds) * 0.7);
   if (inner.width < 0.6 || inner.height < 0.6) {
     return;
   }
-  const horizontal = inner.width >= inner.height;
-  const x0 = inner.minX;
-  const y0 = inner.minY;
-  const w = inner.width;
-  const h = inner.height;
-  const depth = Math.min(Math.min(w, h) * 0.32, 0.85);
+  const depth = Math.min(Math.min(inner.width, inner.height) * 0.32, 0.85);
+  const side = kitchenCounterSide(inner, doorProfile, depth);
+  const run = trimKitchenRun(inner, side, depth, doorProfile.leafSegments || []);
+  const x0 = run.minX;
+  const y0 = run.minY;
+  const w = run.width;
+  const h = run.height;
 
-  // A run of counter along one wall carries a double sink, a hob, and a fridge.
-  if (horizontal) {
-    appendFixtureRect(group, x0, y0, w, depth, "fixture-counter");
-    appendDoubleSink(group, x0 + w * 0.08, y0 + depth * 0.2, w * 0.17, depth * 0.6, true);
-    appendHob(group, x0 + w * 0.4, y0 + depth * 0.16, Math.min(w * 0.2, depth * 1.5), depth * 0.68);
-    appendFixtureRect(group, x0 + w - depth * 1.05, y0, depth, depth * 1.2, "fixture-fridge");
-    appendFixtureLine(group, x0 + w - depth * 1.05, y0 + depth * 0.55, x0 + w - depth * 0.05, y0 + depth * 0.55);
+  // Pick a wall without an opening. This is intentionally deterministic: a
+  // door on the former default wall moves the complete kitchen run to the
+  // best clear wall instead of painting a door behind a counter or fridge.
+  if (side === "bottom" || side === "top") {
+    const counterY = side === "bottom" ? y0 : y0 + h - depth;
+    appendFixtureRect(group, x0, counterY, w, depth, "fixture-counter");
+    appendDoubleSink(group, x0 + w * 0.08, counterY + depth * 0.2, w * 0.17, depth * 0.6, true);
+    appendHob(group, x0 + w * 0.4, counterY + depth * 0.16, Math.min(w * 0.2, depth * 1.5), depth * 0.68);
+    appendFixtureRect(group, x0 + w - depth * 1.05, counterY, depth, depth, "fixture-fridge");
+    appendFixtureLine(
+      group,
+      x0 + w - depth * 1.05,
+      counterY + depth * 0.55,
+      x0 + w - depth * 0.05,
+      counterY + depth * 0.55
+    );
   } else {
-    appendFixtureRect(group, x0, y0, depth, h, "fixture-counter");
-    appendDoubleSink(group, x0 + depth * 0.2, y0 + h * 0.08, depth * 0.6, h * 0.17, false);
-    appendHob(group, x0 + depth * 0.16, y0 + h * 0.4, depth * 0.68, Math.min(h * 0.2, depth * 1.5));
-    appendFixtureRect(group, x0, y0 + h - depth * 1.05, depth * 1.2, depth, "fixture-fridge");
-    appendFixtureLine(group, x0 + depth * 0.55, y0 + h - depth * 1.05, x0 + depth * 0.55, y0 + h - depth * 0.05);
+    const counterX = side === "left" ? x0 : x0 + w - depth;
+    appendFixtureRect(group, counterX, y0, depth, h, "fixture-counter");
+    appendDoubleSink(group, counterX + depth * 0.2, y0 + h * 0.08, depth * 0.6, h * 0.17, false);
+    appendHob(group, counterX + depth * 0.16, y0 + h * 0.4, depth * 0.68, Math.min(h * 0.2, depth * 1.5));
+    appendFixtureRect(group, counterX, y0 + h - depth * 1.05, depth, depth, "fixture-fridge");
+    appendFixtureLine(
+      group,
+      counterX + depth * 0.55,
+      y0 + h - depth * 1.05,
+      counterX + depth * 0.55,
+      y0 + h - depth * 0.05
+    );
   }
+}
+
+function kitchenCounterSide(bounds, doorProfile, depth) {
+  const blockedSides = doorProfile && doorProfile.sides ? doorProfile.sides : new Set();
+  const locations = doorProfile && Array.isArray(doorProfile.locations) ? doorProfile.locations : [];
+  const candidates = [
+    { side: "bottom", length: bounds.width },
+    { side: "top", length: bounds.width },
+    { side: "left", length: bounds.height },
+    { side: "right", length: bounds.height }
+  ];
+  candidates.forEach((candidate) => {
+    candidate.clearance = locations.length
+      ? Math.min(...locations.map((point) => distanceToRoomSide(point, bounds, candidate.side)))
+      : 0;
+    const counter = counterRectForSide(bounds, candidate.side, depth);
+    candidate.collides = (doorProfile.leafSegments || []).some((segment) => segmentIntersectsRect(segment, counter, 0.06));
+  });
+  const clear = candidates.filter((candidate) => !blockedSides.has(candidate.side));
+  const safe = clear.filter((candidate) => !candidate.collides);
+  const pool = safe.length ? safe : clear.length ? clear : candidates;
+  pool.sort((a, b) => b.length - a.length || b.clearance - a.clearance);
+  return pool[0].side;
+}
+
+function counterRectForSide(bounds, side, depth) {
+  if (side === "top") {
+    return { minX: bounds.minX, minY: bounds.maxY - depth, maxX: bounds.maxX, maxY: bounds.maxY };
+  }
+  if (side === "left") {
+    return { minX: bounds.minX, minY: bounds.minY, maxX: bounds.minX + depth, maxY: bounds.maxY };
+  }
+  if (side === "right") {
+    return { minX: bounds.maxX - depth, minY: bounds.minY, maxX: bounds.maxX, maxY: bounds.maxY };
+  }
+  return { minX: bounds.minX, minY: bounds.minY, maxX: bounds.maxX, maxY: bounds.minY + depth };
+}
+
+function trimKitchenRun(bounds, side, depth, leafSegments) {
+  const run = { ...bounds };
+  const counter = counterRectForSide(bounds, side, depth);
+  const horizontal = side === "top" || side === "bottom";
+  const center = horizontal
+    ? (bounds.minX + bounds.maxX) / 2
+    : (bounds.minY + bounds.maxY) / 2;
+  (leafSegments || []).forEach((segment) => {
+    if (!segmentIntersectsRect(segment, counter, 0.06)) {
+      return;
+    }
+    const start = horizontal ? segment.start.x : segment.start.y;
+    const end = horizontal ? segment.end.x : segment.end.y;
+    const segmentMin = Math.min(start, end);
+    const segmentMax = Math.max(start, end);
+    if ((segmentMin + segmentMax) / 2 <= center) {
+      if (horizontal) { run.minX = Math.max(run.minX, segmentMax + 0.12); }
+      else { run.minY = Math.max(run.minY, segmentMax + 0.12); }
+    } else if (horizontal) {
+      run.maxX = Math.min(run.maxX, segmentMin - 0.12);
+    } else {
+      run.maxY = Math.min(run.maxY, segmentMin - 0.12);
+    }
+  });
+  run.width = run.maxX - run.minX;
+  run.height = run.maxY - run.minY;
+  const span = horizontal ? run.width : run.height;
+  return span >= 1.2 ? run : bounds;
+}
+
+function segmentIntersectsRect(segment, rect, padding = 0) {
+  const minX = rect.minX - padding;
+  const maxX = rect.maxX + padding;
+  const minY = rect.minY - padding;
+  const maxY = rect.maxY + padding;
+  const dx = segment.end.x - segment.start.x;
+  const dy = segment.end.y - segment.start.y;
+  let lower = 0;
+  let upper = 1;
+  const clips = [[-dx, segment.start.x - minX], [dx, maxX - segment.start.x],
+    [-dy, segment.start.y - minY], [dy, maxY - segment.start.y]];
+  for (const [direction, offset] of clips) {
+    if (Math.abs(direction) < 1e-9) {
+      if (offset < 0) { return false; }
+      continue;
+    }
+    const ratio = offset / direction;
+    if (direction < 0) { lower = Math.max(lower, ratio); } else { upper = Math.min(upper, ratio); }
+    if (lower > upper) { return false; }
+  }
+  return true;
+}
+
+function distanceToRoomSide(point, bounds, side) {
+  if (side === "left") { return Math.abs(point.x - bounds.minX); }
+  if (side === "right") { return Math.abs(bounds.maxX - point.x); }
+  if (side === "bottom") { return Math.abs(point.y - bounds.minY); }
+  return Math.abs(bounds.maxY - point.y);
+}
+
+function roomDoorProfile(room, variant) {
+  const profile = { sides: new Set(), locations: [], leafSegments: [] };
+  const bounds = roomVisualBounds(room);
+  if (!room || !bounds) {
+    return profile;
+  }
+
+  const roomId = String(room.id || "");
+  const wallById = new Map((variant.walls || []).map((wall) => [String(wall.id || ""), wall]));
+  (variant.doorsOpenings || []).forEach((door) => {
+    const spaces = Array.isArray(door.connectsSpaces) ? door.connectsSpaces.map(String) : [];
+    if (!door.location || spaces.indexOf(roomId) < 0) {
+      return;
+    }
+    profile.sides.add(closestPointSide(door.location, bounds));
+    profile.locations.push({ x: Number(door.location.x), y: Number(door.location.y) });
+    const direction = wallDirection(wallById.get(String(door.hostWall || "")));
+    if (direction) {
+      const width = clamp(Number(door.width) || 0.9, 0.45, 2.4);
+      const half = width / 2;
+      const hinge = {
+        x: Number(door.location.x) - direction.ux * half,
+        y: Number(door.location.y) - direction.uy * half
+      };
+      const swing = clamp(width, 0.6, 1.1);
+      const swingSign = doorSwingSign(door, direction, bounds, variant);
+      profile.locations.push(hinge);
+      profile.leafSegments.push({
+        start: hinge,
+        end: {
+          x: hinge.x + direction.nx * swing * swingSign,
+          y: hinge.y + direction.ny * swing * swingSign
+        }
+      });
+    }
+  });
+  return profile;
 }
 
 function appendLivingFixture(group, bounds) {
@@ -4034,7 +4281,7 @@ function buildHatchPattern(id, gap, weight) {
   return pattern;
 }
 
-function renderDoorOpening(group, door, wall, bounds) {
+function renderDoorOpening(group, door, wall, bounds, variant) {
   if (!door || !door.location) {
     return;
   }
@@ -4067,7 +4314,7 @@ function renderDoorOpening(group, door, wall, bounds) {
   const width = clamp(Number(door.width) || 0.9, 0.45, 2.4);
   const half = width / 2;
   const swing = clamp(width, 0.6, 1.1);
-  const swingSign = doorSwingSign(door, direction, bounds);
+  const swingSign = doorSwingSign(door, direction, bounds, variant);
   const p1 = { x: location.x - direction.ux * half, y: location.y - direction.uy * half };
   const p2 = { x: location.x + direction.ux * half, y: location.y + direction.uy * half };
   const open = {
@@ -4108,15 +4355,41 @@ function wallDirection(wall) {
   return { ux, uy, nx: -uy, ny: ux };
 }
 
-function doorSwingSign(door, direction, bounds) {
+function doorSwingSign(door, direction, bounds, variant) {
   if (!bounds || !door || !door.location || !direction) {
     return 1;
   }
 
-  const centerX = bounds.minX + bounds.width / 2;
-  const centerY = bounds.minY + bounds.height / 2;
-  const dot = (centerX - door.location.x) * direction.nx + (centerY - door.location.y) * direction.ny;
+  const target = doorSwingTarget(door, variant) || {
+    x: bounds.minX + bounds.width / 2,
+    y: bounds.minY + bounds.height / 2
+  };
+  const dot = (target.x - door.location.x) * direction.nx + (target.y - door.location.y) * direction.ny;
   return dot >= 0 ? 1 : -1;
+}
+
+function doorSwingTarget(door, variant) {
+  if (!variant || !Array.isArray(door.connectsSpaces)) {
+    return null;
+  }
+  const spaces = new Set(door.connectsSpaces.map(String));
+  const roomPriority = (room) => {
+    const type = String(room.roomType || room.type || "").toLowerCase();
+    if (type.includes("foyer") || type.includes("entry")) { return 0; }
+    if (type.includes("living") || type.includes("dining")) { return 1; }
+    if (type.includes("bed")) { return 2; }
+    if (type.includes("kitchen")) { return 3; }
+    if (type.includes("bath") || type.includes("wc")) { return 5; }
+    return 4;
+  };
+  const rooms = (variant.rooms || [])
+    .filter((room) => spaces.has(String(room.id || "")))
+    .sort((a, b) => roomPriority(a) - roomPriority(b));
+  const targetRoom = rooms[0];
+  const targetBounds = targetRoom ? roomVisualBounds(targetRoom) : null;
+  return targetBounds
+    ? { x: targetBounds.minX + targetBounds.width / 2, y: targetBounds.minY + targetBounds.height / 2 }
+    : null;
 }
 
 function wallStrokeWidth(wall) {
@@ -7451,11 +7724,9 @@ function renderInputEditHandles(group, input) {
     // can never be stolen by a wall's hit zone.
     const grab = polygonEl(core.polygon.points, "core-grab-overlay", {
       "data-edit-action": "core-move",
+      "aria-label": "Drag to move the core",
       ...selectableAttributes("core", core.id || "core")
     });
-    const grabTitle = svgEl("title");
-    grabTitle.textContent = "Drag to move the core";
-    grab.appendChild(grabTitle);
     floorGroup.appendChild(grab);
     floorGroup.appendChild(editHandle(
       "core-size", coreBounds.maxX, coreBounds.maxY, handleRadius,
@@ -7565,7 +7836,7 @@ function renderMetrics(output) {
       ? formatNumber(floorplate.usableArea / Math.max(1, floorplate.grossArea), 3)
       : "-";
   const rows = [
-    ["Status", output ? friendlyStatus(output.status) : "Ready"],
+    ["Status", variant ? friendlyStatus(variant.status) : output ? friendlyStatus(output.status) : "Ready"],
     ["Units", variant ? String(variant.units.length) : "-"],
     ["Sellable", metrics ? `${formatNumber(metrics.sellableArea, 1)} m²` : "-"],
     ["Circulation", metrics ? `${formatNumber(metrics.corridorArea, 1)} m²` : "-"],
@@ -7679,8 +7950,7 @@ function renderVariants(output) {
       : failedChecks.length === 0
         ? `${checks.length} checks passed`
         : `${errorText}${errors && warnings.length ? ", " : ""}${warningText}`;
-    const edits = state.geometryEdits[variant.variantId];
-    const hasEdits = Boolean(edits && Object.keys(edits).length);
+    const hasEdits = Boolean(variant.editState && variant.editState.manual);
     const sellable = Number(metrics.sellableArea);
     const critiqueData = critique && Array.isArray(critique.variants)
       ? critique.variants.find((entry) => entry.variantId === variant.variantId)
@@ -7704,7 +7974,8 @@ function renderVariants(output) {
         ${variantThumbnailSvg(variant, state.input)}
         <div>
           <div class="variant-meta">
-            Score ${formatNumber(metrics.score, 3)} · Net/gross ${formatNumber(metrics.netGrossRatio, 3)} · ${units.length} units
+            ${hasEdits ? "Base score" : "Score"} ${formatNumber(metrics.score, 3)} ·
+            Net/gross ${formatNumber(metrics.netGrossRatio, 3)} · ${units.length} units
           </div>
           <div class="variant-meta">
             ${escapeHtml(mix || "No unit mix")} · ${escapeHtml(checkText)}
@@ -8046,6 +8317,7 @@ function renderExportSummary(output) {
   const hypergraphSummary = summarizeHypergraph(hypergraph);
   const hypergraphValidation = hypergraphValidationSummary(variant);
   const validation = summarizeValidation(variant);
+  const exportReady = Boolean(variant && variant.validation && variant.validation.passed === true);
   const schema = output.metadata ? output.metadata.schemaVersion : "-";
   const layers = output.metadata && output.metadata.layers ? Object.keys(output.metadata.layers).length : 0;
   const rhinoSummary = variant
@@ -8055,7 +8327,9 @@ function renderExportSummary(output) {
   els.exportSummary.innerHTML = `
     <div>
       <span>Export Ready</span>
-      <strong>${escapeHtml(variant ? `${variant.variantId} · ${validation.label}` : "Generate a variant first")}</strong>
+      <strong>${escapeHtml(variant
+        ? `${exportReady ? "Yes" : "No"} · ${variant.variantId} · ${validation.label}`
+        : "No · generate a variant first")}</strong>
     </div>
     <div>
       <span>Rhino / Grasshopper</span>
@@ -8115,7 +8389,7 @@ function handleExportAction(event) {
   }
 
   const action = button.getAttribute("data-export-action");
-  const output = state.response ? state.response.output : null;
+  const output = currentVisualOutput();
   const rawOutputActions = new Set(["download-json", "copy-json", "save-svg"]);
   const variantRequiredActions = new Set(["copy-rhino", "copy-ifc", "copy-hypergraph", "download-hypergraph"]);
   const generatedAction = rawOutputActions.has(action) || variantRequiredActions.has(action);
@@ -8126,6 +8400,13 @@ function handleExportAction(event) {
   if (variantRequiredActions.has(action) && !selectedVariant(output)) {
     setStatus("Generate a variant before exporting adapter payloads");
     return;
+  }
+  if (variantRequiredActions.has(action)) {
+    const variant = selectedVariant(output);
+    if (!variant.validation || variant.validation.passed !== true) {
+      setStatus("Resolve validation issues before exporting adapter payloads");
+      return;
+    }
   }
 
   if (action === "copy-cli") {
@@ -8321,6 +8602,9 @@ function applyGeometryOverrides(variant) {
   if (!variant || !variant.variantId) {
     return variant;
   }
+  if (variant.editState && variant.editState.manual) {
+    return variant;
+  }
   const overrides = state.geometryEdits[variant.variantId];
   if (!overrides
     || (!overrides.room && !overrides.unit && !overrides.corridor && !overrides.wall && !overrides.door)) {
@@ -8352,6 +8636,12 @@ function applyGeometryOverrides(variant) {
 
   const result = {
     ...variant,
+    status: "edited",
+    editState: {
+      manual: true,
+      validation: "required",
+      reason: "Geometry changed after the last engine validation."
+    },
     units: overrideItems(variant.units, "unit"),
     rooms: overrideItems(variant.rooms, "room"),
     corridors: (overrideItems(variant.corridors, "corridor") || []).map((corridor) => {
@@ -8405,6 +8695,20 @@ function applyGeometryOverrides(variant) {
     ));
     result.metrics = recomputeEditedMetrics(variant, result);
   }
+  const priorChecks = variant.validation && Array.isArray(variant.validation.checks)
+    ? variant.validation.checks
+    : [];
+  result.validation = {
+    ...(variant.validation || {}),
+    passed: false,
+    checks: priorChecks.concat([{
+      name: "manual_edit_requires_validation",
+      passed: false,
+      severity: "error",
+      reason: "Manual geometry edits have not been checked by the engine. Regenerate or reset the edits before production export.",
+      sourceId: variant.variantId
+    }])
+  };
   return result;
 }
 
@@ -8707,6 +9011,8 @@ function friendlyStatus(value) {
       return "Failed";
     case "ready":
       return "Ready";
+    case "edited":
+      return "Needs validation";
     default:
       return titleCase(value || "ready");
   }
@@ -8762,7 +9068,7 @@ async function copyOutput() {
 }
 
 function buildHypergraphText() {
-  const output = state.response ? state.response.output : null;
+  const output = currentVisualOutput();
   const variant = selectedVariant(output);
   const hypergraph = variant && variant.topology ? variant.topology.hypergraph : null;
   return JSON.stringify(hypergraph || {}, null, 2);
@@ -8973,8 +9279,8 @@ function setBusy(busy, label) {
   if (els.previewFrame) {
     els.previewFrame.classList.toggle("is-busy", Boolean(busy));
   }
-  renderSetupGuide(state.response ? state.response.output : null);
-  updateExportActions(state.response ? state.response.output : null);
+  renderSetupGuide(currentVisualOutput());
+  updateExportActions(currentVisualOutput());
   if (busy) {
     setStatus(label || "Working");
   }
@@ -9403,7 +9709,7 @@ function buildApiCopyText() {
 }
 
 function buildRhinoHandoffText() {
-  const output = state.response ? state.response.output : null;
+  const output = currentVisualOutput();
   const variant = selectedVariant(output);
   if (!output || !variant) {
     return "Generate a variant before copying the Rhino handoff payload.";
@@ -9417,7 +9723,7 @@ function buildRhinoHandoffText() {
     // True when the geometry below includes manual studio edits on top of the
     // engine result (room/wall moves), so downstream consumers can tell a
     // hand-tuned plan from a raw generation.
-    manualEdits: hasGeometryOverrides(),
+    manualEdits: Boolean(variant.editState && variant.editState.manual),
     stableExternalIds: true,
     layers: output.metadata ? output.metadata.layers : {},
     geometryCounts: {
@@ -9447,7 +9753,7 @@ function buildRhinoHandoffText() {
 }
 
 function buildBimHandoffText() {
-  const output = state.response ? state.response.output : null;
+  const output = currentVisualOutput();
   const variant = selectedVariant(output);
   if (!output || !variant) {
     return "Generate a variant before copying the BIM handoff payload.";
@@ -9458,7 +9764,7 @@ function buildBimHandoffText() {
     schemaVersion: output.metadata ? output.metadata.schemaVersion : null,
     project: state.input ? state.input.project : null,
     selectedVariant: variant.variantId,
-    manualEdits: hasGeometryOverrides(),
+    manualEdits: Boolean(variant.editState && variant.editState.manual),
     ifcGuidSource: "externalId",
     spaces: (variant.units || []).map((unit) => ({
       id: unit.id,
