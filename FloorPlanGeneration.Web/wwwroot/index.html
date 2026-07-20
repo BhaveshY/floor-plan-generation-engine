@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>EBA Floor Plan Generator</title>
-  <link rel="stylesheet" href="styles.css?v=20260713-10">
+  <link rel="stylesheet" href="styles.css?v=20260715-06">
 </head>
 <body>
   <main class="app-shell">
@@ -318,6 +318,12 @@
             <button type="button" data-canvas-action="redo" aria-label="Redo (Ctrl+Shift+Z)" title="Redo (Ctrl+Shift+Z)" disabled>
               <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M12.8 6.8H6.5a3.6 3.6 0 1 0 0 7.2H9.8M10.2 3.6l3.2 3.2-3.2 3.2"/></svg>
             </button>
+            <button type="button" data-canvas-action="reset-variant" aria-label="Reset selected variant" title="Reset selected variant" disabled>
+              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 5.5A5.5 5.5 0 1 1 2.8 10M3 2v3.5h3.5"/></svg>
+            </button>
+            <button type="button" data-canvas-action="reset-all-edits" aria-label="Reset all plan edits" title="Reset all plan edits" disabled>
+              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 4.5h11M6 4.5V2.8h4v1.7M4 4.5l.7 9h6.6l.7-9"/></svg>
+            </button>
             <span class="tool-divider" aria-hidden="true"></span>
             <button type="button" data-canvas-action="grid-toggle" aria-label="Reference grid (G)" aria-pressed="false" title="Reference grid (G)">
               <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 5.8h12M2 10.2h12M5.8 2v12M10.2 2v12"/></svg>
@@ -429,12 +435,12 @@
               <span>Copy structured adapter payload</span>
             </button>
             <button id="downloadOutputBtn" class="export-card" type="button" data-export-action="download-json">
-              <strong>Output JSON</strong>
-              <span>Download engine result</span>
+              <strong>Plan JSON</strong>
+              <span>Download engine or studio-edited result</span>
             </button>
             <button id="copyOutputBtn" class="export-card" type="button" data-export-action="copy-json">
-              <strong>Engine JSON</strong>
-              <span>Copy the machine-readable result</span>
+              <strong>Plan JSON</strong>
+              <span>Copy the correctly labelled contract</span>
             </button>
           </div>
           <details class="advanced-details">
@@ -452,6 +458,7 @@
     </section>
   </main>
 
-  <script src="app.js?v=20260713-10"></script>
+  <script src="edit-constraints.js?v=20260715-06"></script>
+  <script src="app.js?v=20260715-06"></script>
 </body>
 </html>

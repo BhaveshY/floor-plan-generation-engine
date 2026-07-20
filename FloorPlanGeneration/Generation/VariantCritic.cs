@@ -142,23 +142,31 @@ namespace FloorPlanGeneration.Generation
 
         private static bool ReachesCorridor(UnitLayout unit, List<DoorOpening> doors, HashSet<string> corridorIds)
         {
-            foreach (DoorOpening door in doors)
+            HashSet<string> reachable = new HashSet<string>(corridorIds, StringComparer.OrdinalIgnoreCase);
+            bool changed;
+            do
             {
-                List<string> spaces = door.ConnectsSpaces;
-                if (spaces == null)
+                changed = false;
+                foreach (DoorOpening door in doors)
                 {
-                    continue;
-                }
+                    List<string> spaces = door.ConnectsSpaces;
+                    if (spaces == null || !spaces.Any(reachable.Contains))
+                    {
+                        continue;
+                    }
 
-                bool touchesUnit = spaces.Any(id => string.Equals(id, unit.Id, StringComparison.OrdinalIgnoreCase));
-                bool touchesCorridor = spaces.Any(corridorIds.Contains);
-                if (touchesUnit && touchesCorridor)
-                {
-                    return true;
+                    foreach (string space in spaces)
+                    {
+                        changed |= reachable.Add(space);
+                    }
                 }
             }
+            while (changed);
 
-            return false;
+            List<string> roomIds = (unit.Rooms ?? new List<RoomLayout>()).Select(room => room.Id).ToList();
+            return roomIds.Count > 0
+                ? roomIds.All(reachable.Contains)
+                : reachable.Contains(unit.Id);
         }
 
         private static CritiqueFinding ProportionFinding(LayoutVariant variant, CritiqueThresholds thresholds)

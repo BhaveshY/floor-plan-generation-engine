@@ -4,6 +4,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using FloorPlanGeneration.Cli;
 using FloorPlanGeneration.Schema;
@@ -41,6 +42,36 @@ namespace FloorPlanGeneration.Tests
             using JsonDocument schema = JsonDocument.Parse(File.ReadAllText(SchemaPath("floor-plan-engine-output.schema.json")));
             using JsonDocument instance = JsonDocument.Parse(JsonSerializer.Serialize(output, JsonOptions()));
 
+            List<string> errors = SchemaAssertions.Validate(schema.RootElement, instance.RootElement);
+
+            Assert.True(errors.Count == 0, string.Join(Environment.NewLine, errors));
+        }
+
+        [Fact]
+        public void StudioEditedPlanValidatesAgainstItsDeclaredSchema()
+        {
+            EngineInput input = JsonSerializer.Deserialize<EngineInput>(
+                File.ReadAllText(SamplePath("rectangular-core-input.json")),
+                JsonOptions());
+            input.GenerationSettings.VariantCount = 1;
+            LayoutVariant variant = Assert.Single(new FloorPlanEngine().Generate(input).Variants);
+            JsonNode artifact = JsonSerializer.SerializeToNode(new
+            {
+                schemaVersion = "studio-edited-plan-1.0",
+                projectId = input.Project.Id,
+                baseEngineSchemaVersion = "1.2",
+                variant,
+                trust = new
+                {
+                    state = "validated-geometry",
+                    authoritativeValidation = true,
+                    derivedArtifactsStale = true,
+                    productionReady = false
+                }
+            }, JsonOptions());
+
+            using JsonDocument schema = ResolvedStudioSchema();
+            using JsonDocument instance = JsonDocument.Parse(artifact.ToJsonString());
             List<string> errors = SchemaAssertions.Validate(schema.RootElement, instance.RootElement);
 
             Assert.True(errors.Count == 0, string.Join(Environment.NewLine, errors));
@@ -204,6 +235,17 @@ namespace FloorPlanGeneration.Tests
                 PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
                 DictionaryKeyPolicy = JsonNamingPolicy.CamelCase
             };
+        }
+
+        private static JsonDocument ResolvedStudioSchema()
+        {
+            JsonObject studio = JsonNode.Parse(File.ReadAllText(SchemaPath("studio-edited-plan.schema.json")))
+                .AsObject();
+            JsonObject output = JsonNode.Parse(File.ReadAllText(SchemaPath("floor-plan-engine-output.schema.json")))
+                .AsObject();
+            studio["$defs"] = output["$defs"].DeepClone();
+            studio["properties"]["variant"]["$ref"] = "#/$defs/layoutVariant";
+            return JsonDocument.Parse(studio.ToJsonString());
         }
 
         private static string RepositoryRoot()

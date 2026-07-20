@@ -18,6 +18,7 @@ namespace FloorPlanGeneration.Generation.Staedtebau
         public string NorthMix { get; set; }
         public string SouthMix { get; set; }
         public double CorridorWidth { get; set; }
+        public double DoorWidth { get; set; }
         public double CorridorAfterBathroom { get; set; }
         public double? CorridorEndOverride { get; set; }
         public double CorridorWall { get; set; }

@@ -76,6 +76,7 @@ namespace FloorPlanGeneration.Generation.Staedtebau
                 NorthMix = settings.NorthMix ?? string.Empty,
                 SouthMix = settings.SouthMix ?? string.Empty,
                 CorridorWidth = Positive(settings.CorridorWidth, 1.80, "corridorWidth", diagnostics),
+                DoorWidth = Positive(_input.Source.Rules.DoorWidth, 0.90, "doorWidth", diagnostics),
                 CorridorAfterBathroom = Positive(settings.CorridorAfterBathroom, 1.80, "corridorAfterBathroom", diagnostics),
                 CorridorEndOverride = ValidNullable(settings.CorridorEndOverride),
                 CorridorWall = Positive(settings.CorridorWallThickness, 0.20, "corridorWallThickness", diagnostics),
@@ -871,7 +872,10 @@ namespace FloorPlanGeneration.Generation.Staedtebau
                 Clear = new ClearGeometryLayout
                 {
                     ClearArea = Round(apartment.ClearArea),
-                    Regions = apartment.ClearRects.Select(r => PolygonInput("clear-" + apartment.Id, r)).ToList()
+                    Regions = apartment.ClearRects
+                        .Select(r => PolygonInput("clear-" + apartment.Id, r))
+                        .Concat(apartment.Extras.Select(extra => PolygonInput("clear-" + extra.Id, extra.Rect)))
+                        .ToList()
                 }
             };
             unit.Rooms = variant.Rooms.Where(r => r.UnitId == unit.Id).ToList();
@@ -1034,7 +1038,7 @@ namespace FloorPlanGeneration.Generation.Staedtebau
             {
                 Id = "door-" + apartment.Id,
                 Location = new Point2(locationX, apartment.Side == "north" ? apartment.Rect.MinY : apartment.Rect.MaxY),
-                Width = _DoorWidth(parameters),
+                Width = parameters.DoorWidth,
                 HostWall = "wall-corridor-" + apartment.Id,
                 ConnectsSpaces = new List<string> { apartment.Id, "corridor-1" }
             });
@@ -1251,9 +1255,5 @@ namespace FloorPlanGeneration.Generation.Staedtebau
             return Math.Round(value, 4, MidpointRounding.AwayFromZero);
         }
 
-        private static double _DoorWidth(StaedtebauParameters parameters)
-        {
-            return 0.90;
-        }
     }
 }

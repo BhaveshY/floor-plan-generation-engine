@@ -18,6 +18,9 @@
   viewFrame: null,
   undoStack: [],
   redoStack: [],
+  formEditSnapshot: null,
+  formEditTarget: "",
+  formEditTimer: 0,
   editMode: false,
   labelsVisible: true,
   editReadout: "",
@@ -43,6 +46,9 @@
   // overlay on the engine result: they survive selection/zoom/undo but are
   // intentionally cleared whenever the engine regenerates a fresh layout.
   geometryEdits: {},
+  // Authoritative backend validation results for the current edit overlay,
+  // keyed by variant id. Any subsequent edit invalidates that entry.
+  editValidations: {},
   selection: null,
   syncing: false,
   // Local AI brief parsing (Claude Code / Codex CLI on this machine). Detected
@@ -274,7 +280,7 @@ function bindEvents() {
   els.planSvg.addEventListener("pointerdown", handlePlanPointerDown);
   window.addEventListener("pointermove", handlePlanPointerMove);
   window.addEventListener("pointerup", finishPlanPointerEdit);
-  window.addEventListener("pointercancel", finishPlanPointerEdit);
+  window.addEventListener("pointercancel", cancelPlanPointerEdit);
   els.planSvg.addEventListener("wheel", handleCanvasWheel, { passive: false });
   els.planSvg.addEventListener("pointerdown", handleCanvasPanDown);
   window.addEventListener("pointermove", handleCanvasPanMove);
@@ -418,6 +424,7 @@ function saveDraft() {
 }
 
 function setInput(input, options = {}) {
+  cancelFormEditTransaction();
   state.input = ensureInputShape(clone(input));
   state.brief = (state.input.project && state.input.project.name) || "";
   state.inputRevision += 1;
@@ -431,6 +438,7 @@ function setInput(input, options = {}) {
   state.undoStack = [];
   state.redoStack = [];
   state.geometryEdits = {};
+  state.editValidations = {};
   state.editsSignature = "";
   state.editReadout = state.editMode ? editSummary(state.input) : "";
   if (!options.preserveResponse) {
@@ -467,6 +475,7 @@ function handleSetupInput(event) {
   // A new user edit starts a fresh history branch: any pending redo is now stale and
   // must not be replayable onto this edit. (This entry point only fires on genuine
   // user input — programmatic form sync sets state.syncing and returns above.)
+  beginFormEditTransaction(event);
   state.redoStack = [];
   syncInputFromForm();
   if (event && event.target === els.layoutModeSelect) {
@@ -482,6 +491,9 @@ function handleSetupInput(event) {
   saveDraft();
   markInputDirty("Updating plan", 650);
   renderAll();
+  if (event && event.type === "change") {
+    commitFormEditTransaction();
+  }
 }
 
 function handleStepperClick(event) {
@@ -1524,6 +1536,13 @@ async function runEngine(validateOnly) {
     return;
   }
 
+  const preview = previewOutput(state.response ? state.response.output : null);
+  const rawVariant = selectedVariantRaw(preview);
+  if (validateOnly && rawVariant && hasGeometryOverridesFor(rawVariant.variantId)) {
+    await validateEffectiveVariant(rawVariant);
+    return;
+  }
+
   const variants = state.input.generationSettings.variantCount;
   const seed = state.input.project.seed;
   const requestInputRevision = state.inputRevision;
@@ -1561,6 +1580,7 @@ async function runEngine(validateOnly) {
       state.lastRunInputSignature = signature;
       if (hasGeometryOverrides() && state.editsSignature !== signature) {
         state.geometryEdits = {};
+        state.editValidations = {};
       }
       state.lastPreviewResponse = response;
       state.selectedVariantId = response.bestVariantId || firstVariantId(response.output);
@@ -1599,6 +1619,49 @@ async function runEngine(validateOnly) {
   }
 }
 
+async function validateEffectiveVariant(rawVariant) {
+  const runId = ++state.runSerial;
+  state.busyRunId = runId;
+  setBusy(true, "Validating edited plan");
+  try {
+    const effectiveVariant = applyGeometryOverrides(rawVariant, true);
+    const validationVariant = clone(effectiveVariant);
+    delete validationVariant.topology;
+    const response = await fetchJson("/api/validate-variant", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ input: clone(state.input), variant: validationVariant })
+    });
+    if (runId !== state.runSerial) {
+      return;
+    }
+    const validated = response.output && Array.isArray(response.output.variants)
+      ? response.output.variants[0]
+      : null;
+    if (!validated) {
+      throw new Error("The server returned no validated variant.");
+    }
+    state.editValidations[rawVariant.variantId] = {
+      signature: geometryEditSignature(rawVariant.variantId),
+      validation: clone(validated.validation),
+      metrics: clone(validated.metrics),
+      status: validated.status
+    };
+    state.response = { ...state.response, status: response.status };
+    setStatus(validated.validation && validated.validation.passed
+      ? "Edited plan validated"
+      : "Edited plan has blocking issues");
+    renderAll();
+  } catch (error) {
+    setStatus(`Edited plan validation failed · ${error.message}`);
+    renderAll();
+  } finally {
+    if (state.busyRunId === runId) {
+      setBusy(false);
+    }
+  }
+}
+
 function renderAll() {
   const output = state.response ? state.response.output : null;
   const visualOutput = currentVisualOutput();
@@ -1609,7 +1672,7 @@ function renderAll() {
   renderPlanTitleBlock(visualOutput);
   renderMetrics(visualOutput);
   renderVariants(visualOutput);
-  renderDiagnostics(output);
+  renderDiagnostics(visualOutput);
   renderAreaSummary(visualOutput);
   renderExportSummary(visualOutput);
   renderSchedule(visualOutput);
@@ -1622,7 +1685,7 @@ function renderAll() {
   updateDirtyState();
   updateCanvasUi(visualOutput);
 
-  els.outputJson.textContent = visualOutput ? JSON.stringify(visualOutput, null, 2) : "";
+  els.outputJson.textContent = visualOutput ? JSON.stringify(buildPlanArtifact(visualOutput), null, 2) : "";
   els.cliCommand.textContent = buildCliCommand();
   updateExportActions(visualOutput);
 }
@@ -1765,7 +1828,7 @@ function updateExportActions(output) {
   const exportReady = Boolean(output && !state.inputDirty && !state.busy);
   const variant = selectedVariant(output);
   const hasVariant = Boolean(variant);
-  const validatedVariant = Boolean(variant && variant.validation && variant.validation.passed === true);
+  const validatedVariant = planTrustState(variant).productionReady;
   const hasPreview = Boolean(els.planSvg.childElementCount);
   const staleGeneratedPreview = Boolean(state.previewStale);
   const rawOutputActions = new Set([
@@ -1943,10 +2006,10 @@ function renderSubtitles(output, visualOutput = output) {
   const valid = visualOutput && visualOutput.variants
     ? visualOutput.variants.filter((v) => v.validation && v.validation.passed).length
     : 0;
-  const summary = diagnosticSummary(output);
+  const summary = diagnosticSummary(visualOutput);
   const diagnosticText = diagnosticSubtitleText(summary);
   const totalVariants = visualOutput && visualOutput.variants ? visualOutput.variants.length : 0;
-  const edited = variant && variant.editState && variant.editState.manual;
+  const edited = planTrustState(variant).hasEdits;
   const resultStatus = output.status === "validated" && totalVariants > 0
     ? `Inputs validated · showing ${valid}/${totalVariants} generated variants`
     : edited
@@ -3755,7 +3818,13 @@ function appendKitchenFixture(group, bounds, doorProfile = { sides: new Set(), l
   }
   const depth = Math.min(Math.min(inner.width, inner.height) * 0.32, 0.85);
   const side = kitchenCounterSide(inner, doorProfile, depth);
+  if (!side) {
+    return;
+  }
   const run = trimKitchenRun(inner, side, depth, doorProfile.leafSegments || []);
+  if (!run) {
+    return;
+  }
   const x0 = run.minX;
   const y0 = run.minY;
   const w = run.width;
@@ -3809,11 +3878,9 @@ function kitchenCounterSide(bounds, doorProfile, depth) {
     const counter = counterRectForSide(bounds, candidate.side, depth);
     candidate.collides = (doorProfile.leafSegments || []).some((segment) => segmentIntersectsRect(segment, counter, 0.06));
   });
-  const clear = candidates.filter((candidate) => !blockedSides.has(candidate.side));
-  const safe = clear.filter((candidate) => !candidate.collides);
-  const pool = safe.length ? safe : clear.length ? clear : candidates;
-  pool.sort((a, b) => b.length - a.length || b.clearance - a.clearance);
-  return pool[0].side;
+  const safe = candidates.filter((candidate) => !blockedSides.has(candidate.side) && !candidate.collides);
+  safe.sort((a, b) => b.length - a.length || b.clearance - a.clearance);
+  return safe.length ? safe[0].side : null;
 }
 
 function counterRectForSide(bounds, side, depth) {
@@ -3856,7 +3923,7 @@ function trimKitchenRun(bounds, side, depth, leafSegments) {
   run.width = run.maxX - run.minX;
   run.height = run.maxY - run.minY;
   const span = horizontal ? run.width : run.height;
-  return span >= 1.2 ? run : bounds;
+  return span >= 1.2 ? run : null;
 }
 
 function segmentIntersectsRect(segment, rect, padding = 0) {
@@ -4550,6 +4617,7 @@ function setViewMode(mode) {
     return;
   }
 
+  cancelPlanPointerEdit();
   state.viewMode = mode;
   state.zoom = 1;
   state.panX = 0;
@@ -4586,7 +4654,18 @@ function setReviewTab(tabName, focusPanel = false) {
 }
 
 function handleCanvasAction(action) {
+  if (action === "reset-variant") {
+    resetVariantEdits();
+    return;
+  }
+
+  if (action === "reset-all-edits") {
+    resetAllEdits();
+    return;
+  }
+
   if (action === "edit-toggle") {
+    cancelPlanPointerEdit();
     if (state.viewMode !== "plan") {
       state.viewMode = "plan";
     }
@@ -4624,6 +4703,7 @@ function handleCanvasAction(action) {
   }
 
   if (action === "fullscreen") {
+    cancelPlanPointerEdit();
     toggleFullscreen();
     return;
   }
@@ -4644,6 +4724,7 @@ function handleCanvasAction(action) {
   }
 
   if (action === "select") {
+    cancelPlanPointerEdit();
     state.canvasTool = "select";
     state.editMode = false;
     state.dragEdit = null;
@@ -4654,6 +4735,7 @@ function handleCanvasAction(action) {
   }
 
   if (action === "pan") {
+    cancelPlanPointerEdit();
     state.canvasTool = "pan";
     state.editMode = false;
     state.dragEdit = null;
@@ -4677,6 +4759,33 @@ function handleCanvasAction(action) {
 
   renderAll();
   setStatus(action === "fit" ? "Fit view" : `Zoom ${formatNumber(state.zoom, 2)}x`);
+}
+
+function resetVariantEdits() {
+  const variantId = state.selectedVariantId;
+  if (!variantId || !hasGeometryOverridesFor(variantId)) {
+    setStatus("Selected variant has no manual edits");
+    return;
+  }
+  pushUndoSnapshot(captureSnapshot());
+  delete state.geometryEdits[variantId];
+  delete state.editValidations[variantId];
+  saveDraft();
+  renderAll();
+  setStatus("Selected variant reset to generated geometry");
+}
+
+function resetAllEdits() {
+  if (!hasGeometryOverrides()) {
+    setStatus("There are no manual plan edits to reset");
+    return;
+  }
+  pushUndoSnapshot(captureSnapshot());
+  state.geometryEdits = {};
+  state.editValidations = {};
+  saveDraft();
+  renderAll();
+  setStatus("All variants reset to generated geometry");
 }
 
 function updateModeButtons() {
@@ -5119,6 +5228,11 @@ function nudgeSelection(direction, step, recordUndo) {
   const edges = collectBoundaryEdges(variant, kind, id, bounds, childRooms, floorBounds);
   const raw = translateBoundsWithin(bounds, direction[0] * step, direction[1] * step, floorBounds);
   const next = clampBoundsToEdges(raw, bounds, edges, "move");
+  const nextPoints = remapPolygon(points, bounds, next);
+  if (!isLiveGeometryAllowed(nextPoints)) {
+    setStatus("Move blocked by the floorplate, a void, or a fixed obstacle");
+    return;
+  }
   const edgeDeltas = boundaryEdgeDeltas(edges, bounds, next);
   if (!edgeDeltas.length) {
     return;
@@ -5126,7 +5240,7 @@ function nudgeSelection(direction, step, recordUndo) {
   if (recordUndo) {
     pushUndoSnapshot(captureSnapshot());
   }
-  setGeometryOverride(variant.variantId, kind, id, remapPolygon(points, bounds, next));
+  setGeometryOverride(variant.variantId, kind, id, nextPoints);
   childRooms.forEach((child) => {
     if (child.points.length >= 3) {
       setGeometryOverride(variant.variantId, "room", child.id, remapPolygon(child.points, bounds, next));
@@ -5162,6 +5276,49 @@ function captureSnapshot() {
   return { input: clone(state.input), geometry: clone(state.geometryEdits) };
 }
 
+function beginFormEditTransaction(event) {
+  const target = event && event.target;
+  const targetKey = target
+    ? String(target.id || target.name || (target.dataset && target.dataset.field) || target.tagName || "form")
+    : "form";
+
+  if (state.formEditSnapshot && state.formEditTarget !== targetKey) {
+    commitFormEditTransaction();
+  }
+  if (!state.formEditSnapshot) {
+    state.formEditSnapshot = captureSnapshot();
+    state.formEditTarget = targetKey;
+  }
+  if (state.formEditTimer) {
+    window.clearTimeout(state.formEditTimer);
+  }
+  state.formEditTimer = window.setTimeout(commitFormEditTransaction, 450);
+}
+
+function commitFormEditTransaction() {
+  if (state.formEditTimer) {
+    window.clearTimeout(state.formEditTimer);
+  }
+  state.formEditTimer = 0;
+  const snapshot = state.formEditSnapshot;
+  state.formEditSnapshot = null;
+  state.formEditTarget = "";
+  if (!snapshot || JSON.stringify(snapshot.input) === JSON.stringify(state.input)) {
+    return;
+  }
+  pushUndoSnapshot(snapshot);
+  updateCanvasUi(currentVisualOutput());
+}
+
+function cancelFormEditTransaction() {
+  if (state.formEditTimer) {
+    window.clearTimeout(state.formEditTimer);
+  }
+  state.formEditTimer = 0;
+  state.formEditSnapshot = null;
+  state.formEditTarget = "";
+}
+
 function pushUndoSnapshot(snapshot) {
   if (!snapshot || !snapshot.input) {
     return;
@@ -5174,6 +5331,7 @@ function pushUndoSnapshot(snapshot) {
 }
 
 function undoEdit() {
+  commitFormEditTransaction();
   if (!state.undoStack.length) {
     setStatus("Nothing to undo");
     return;
@@ -5183,6 +5341,7 @@ function undoEdit() {
 }
 
 function redoEdit() {
+  commitFormEditTransaction();
   if (!state.redoStack.length) {
     setStatus("Nothing to redo");
     return;
@@ -5195,6 +5354,7 @@ function applySnapshot(snapshot, label) {
   if (!snapshot || !snapshot.input) {
     return;
   }
+  cancelFormEditTransaction();
   // Only re-run the engine when the restored state changes the input; a pure
   // geometry-overlay undo must NOT regenerate, or it would wipe the very
   // overrides it just restored.
@@ -5282,6 +5442,8 @@ function updateCanvasUi(output) {
   setCanvasButtonState("pan", state.canvasTool === "pan" && !editActive);
   setCanvasButtonDisabled("undo", state.undoStack.length === 0);
   setCanvasButtonDisabled("redo", state.redoStack.length === 0);
+  setCanvasButtonDisabled("reset-variant", !hasGeometryOverridesFor(state.selectedVariantId));
+  setCanvasButtonDisabled("reset-all-edits", !hasGeometryOverrides());
 
   els.previewFrame.classList.toggle("is-edit-mode", editActive);
   els.previewFrame.classList.toggle("labels-on", labelsActive);
@@ -5769,9 +5931,7 @@ function inspectorMarkup(detail) {
     if (detail.unit) {
       rows.push(["Unit type", displayUnitType(detail.unit.type)]);
     }
-    if (detail.item.dimensions && !detail.item.edited) {
-      // Engine-reported dimensions go stale once the room is manually edited;
-      // the Size row above (from live bounds) is then the single source.
+    if (detail.item.dimensions) {
       rows.push([
         "Dimensions",
         `${formatNumber(detail.item.dimensions.width, 1)} × ${formatNumber(detail.item.dimensions.depth, 1)} m`
@@ -6060,8 +6220,14 @@ function applyCorridorWidthFromInspector(detail) {
 }
 
 function applyInputMutation(message, autoGenerateDelay, mutate) {
-  const input = ensureInputShape(state.input || {});
+  commitFormEditTransaction();
+  const snapshot = captureSnapshot();
+  const input = ensureInputShape(clone(state.input || {}));
   mutate(input);
+  if (JSON.stringify(input) === JSON.stringify(state.input)) {
+    return;
+  }
+  pushUndoSnapshot(snapshot);
   state.input = input;
   syncFormFromInput(state.input);
   setEditorFromInput(state.input);
@@ -6101,6 +6267,8 @@ function handlePlanPointerDown(event) {
   if (event.button && event.button !== 0) {
     return;
   }
+
+  commitFormEditTransaction();
 
   const point = clientToModelPoint(event);
   if (!point) {
@@ -6220,11 +6388,31 @@ function finishPlanPointerEdit() {
     state.suppressNextPlanClick = true;
   }
 
+  const moved = Boolean(state.dragEdit.lastPoint);
   state.dragEdit = null;
   els.previewFrame.classList.remove("is-dragging");
   state.editReadout = editSummary(state.input);
-  markInputDirty("Regenerating edited plan", 120);
+  if (moved) {
+    markInputDirty("Regenerating edited plan", 120);
+  }
   renderAll();
+}
+
+function cancelPlanPointerEdit() {
+  if (state.dragEdit && state.dragEdit.startInput) {
+    state.input = clone(state.dragEdit.startInput);
+    state.geometryEdits = clone(state.dragEdit.startGeometry || {});
+    syncFormFromInput(state.input);
+    setEditorFromInput(state.input);
+  }
+  state.dragEdit = null;
+  if (state.geomDrag || state.wallDrag) {
+    cancelActiveDrag();
+    return;
+  }
+  els.previewFrame.classList.remove("is-dragging");
+  removeGeomOverlay();
+  removeWallDragGuide();
 }
 
 function clientToModelPoint(event) {
@@ -6271,6 +6459,10 @@ function planPolygonFor(kind, id) {
 }
 
 function beginGeomDrag(event, point, opts) {
+  if (state.busy || state.previewStale || state.inputDirty) {
+    setStatus(state.busy ? "Finish the active check first" : "Generate a current plan before editing");
+    return;
+  }
   // The effective variant already has earlier overrides (and warped walls)
   // applied, so every drag starts from exactly what is on screen.
   const variant = selectedVariant(currentVisualOutput());
@@ -6430,6 +6622,10 @@ function updateGeomDrag(event) {
   // Boundary planes stop where a neighbour would drop below minimum size.
   const bounds = clampBoundsToEdges(rawBounds, drag.startBounds, drag.edges, drag.mode);
   const points = remapPolygon(drag.startPoints, drag.startBounds, bounds);
+  if (!isLiveGeometryAllowed(points)) {
+    setStatus("Edit blocked by the floorplate, a void, or a fixed obstacle");
+    return;
+  }
 
   drag.current = points;
   drag.currentBounds = bounds;
@@ -6732,6 +6928,21 @@ function remapPolygon(points, oldBounds, newBounds) {
     x: round(newBounds.minX + (Number(p.x) - oldBounds.minX) * sx),
     y: round(newBounds.minY + (Number(p.y) - oldBounds.minY) * sy)
   }));
+}
+
+function isLiveGeometryAllowed(points) {
+  const constraints = window.FloorPlanEditConstraints;
+  const input = state.input || {};
+  const floorplate = input.floorplate || {};
+  const outer = floorplate.outer && floorplate.outer.points;
+  if (!constraints || !Array.isArray(outer)) {
+    return false;
+  }
+  const holes = (floorplate.holes || []).map((hole) => hole.points || []);
+  const obstacles = (input.fixedElements || [])
+    .filter((fixed) => fixed && fixed.blocksGeneration !== false && fixed.polygon)
+    .map((fixed) => fixed.polygon.points || []);
+  return constraints.isPolygonAllowed(points, outer, holes, obstacles);
 }
 
 function showGeomReadout(bounds, points, kind) {
@@ -7922,7 +8133,8 @@ function renderVariants(output) {
   const recommendedId = recommendation && recommendation.recommendedVariantId ? recommendation.recommendedVariantId : "";
   const critique = output && output.critique ? output.critique : null;
   const flaggedIds = critique && Array.isArray(critique.flaggedVariantIds) ? critique.flaggedVariantIds : [];
-  if (recommendation && recommendation.rationale) {
+  const selectedTrust = planTrustState(selectedVariantRaw(output));
+  if (recommendation && recommendation.rationale && !selectedTrust.hasEdits) {
     const banner = document.createElement("div");
     banner.className = "variant-recommendation";
     // The id may be absent on a partial payload; fall back to a neutral label so
@@ -7950,7 +8162,8 @@ function renderVariants(output) {
       : failedChecks.length === 0
         ? `${checks.length} checks passed`
         : `${errorText}${errors && warnings.length ? ", " : ""}${warningText}`;
-    const hasEdits = Boolean(variant.editState && variant.editState.manual);
+    const trust = planTrustState(variant);
+    const hasEdits = trust.hasEdits;
     const sellable = Number(metrics.sellableArea);
     const critiqueData = critique && Array.isArray(critique.variants)
       ? critique.variants.find((entry) => entry.variantId === variant.variantId)
@@ -7987,7 +8200,9 @@ function renderVariants(output) {
         </div>
       </div>
       <progress class="score-bar" value="${scoreWidth}" max="100" aria-label="Variant score ${scoreWidth}%"></progress>
-      ${renderVariantCritique(critiqueData, isFlagged)}
+      ${hasEdits
+        ? '<div class="variant-critique"><div class="empty-list">Recommendation and critique are Base/Stale after manual edits.</div></div>'
+        : renderVariantCritique(critiqueData, isFlagged)}
     `;
     item.addEventListener("click", () => {
       state.selectedVariantId = variant.variantId;
@@ -8313,11 +8528,12 @@ function renderExportSummary(output) {
   }
 
   const variant = selectedVariant(output);
+  const trust = planTrustState(variant);
   const hypergraph = variant && variant.topology ? variant.topology.hypergraph : null;
   const hypergraphSummary = summarizeHypergraph(hypergraph);
   const hypergraphValidation = hypergraphValidationSummary(variant);
   const validation = summarizeValidation(variant);
-  const exportReady = Boolean(variant && variant.validation && variant.validation.passed === true);
+  const exportReady = trust.productionReady;
   const schema = output.metadata ? output.metadata.schemaVersion : "-";
   const layers = output.metadata && output.metadata.layers ? Object.keys(output.metadata.layers).length : 0;
   const rhinoSummary = variant
@@ -8348,7 +8564,8 @@ function renderExportSummary(output) {
     </div>
     <div>
       <span>Engine JSON</span>
-      <strong>${escapeHtml(hypergraph ? "Machine-readable result available" : "Validation-only output")}</strong>
+      <strong>${escapeHtml(trust.hasEdits ? "Studio edited-plan JSON · derived graph data stale" :
+        hypergraph ? "Machine-readable engine result available" : "Validation-only output")}</strong>
       <button type="button" data-export-action="copy-json">Copy JSON</button>
     </div>
     <details class="advanced-details export-technical">
@@ -8359,8 +8576,9 @@ function renderExportSummary(output) {
       </div>
       <div>
         <span>Hypergraph Contract</span>
-        <strong>${escapeHtml(hypergraphValidation.label)}</strong>
-        <div class="variant-meta">${escapeHtml(hypergraphValidation.detail)}</div>
+        <strong>${escapeHtml(trust.hasEdits ? "Base/Stale" : hypergraphValidation.label)}</strong>
+        <div class="variant-meta">${escapeHtml(trust.hasEdits ?
+          "Manual geometry changed after graph generation; topology export is disabled." : hypergraphValidation.detail)}</div>
       </div>
       <div>
         <span>Hypergraph Summary</span>
@@ -8403,7 +8621,8 @@ function handleExportAction(event) {
   }
   if (variantRequiredActions.has(action)) {
     const variant = selectedVariant(output);
-    if (!variant.validation || variant.validation.passed !== true) {
+    const trust = planTrustState(variant);
+    if (!trust.productionReady) {
       setStatus("Resolve validation issues before exporting adapter payloads");
       return;
     }
@@ -8418,8 +8637,10 @@ function handleExportAction(event) {
   } else if (action === "copy-ifc") {
     copyText(buildBimHandoffText(), "BIM handoff payload copied");
   } else if (action === "download-json") {
-    downloadText("floor-plan-output.json", els.outputJson.textContent || "{}");
-    setStatus("Output JSON downloaded");
+    const variant = selectedVariant(output);
+    const edited = planTrustState(variant).hasEdits;
+    downloadText(edited ? "floor-plan-studio-edit.json" : "floor-plan-output.json", els.outputJson.textContent || "{}");
+    setStatus(edited ? "Studio edited-plan JSON downloaded" : "Engine output JSON downloaded");
   } else if (action === "copy-json") {
     copyOutput();
   } else if (action === "copy-hypergraph") {
@@ -8598,11 +8819,8 @@ function selectedVariantRaw(output) {
 // downstream renderer (canvas, inspector, schedule, halo, exports) reads the
 // edited geometry from one place. Returns the variant untouched when there are
 // no edits, so the common path allocates nothing.
-function applyGeometryOverrides(variant) {
+function applyGeometryOverrides(variant, forValidation = false) {
   if (!variant || !variant.variantId) {
-    return variant;
-  }
-  if (variant.editState && variant.editState.manual) {
     return variant;
   }
   const overrides = state.geometryEdits[variant.variantId];
@@ -8629,25 +8847,22 @@ function applyGeometryOverrides(variant) {
         bounds: bounds
           ? { minX: bounds.minX, minY: bounds.minY, width: bounds.width, height: bounds.height }
           : item.bounds,
-        edited: true
+        ...(kind === "room" && bounds
+          ? { dimensions: { width: round(bounds.width), depth: round(bounds.height) } }
+          : {})
       };
     });
   };
 
   const result = {
     ...variant,
-    status: "edited",
-    editState: {
-      manual: true,
-      validation: "required",
-      reason: "Geometry changed after the last engine validation."
-    },
+    status: "failed",
     units: overrideItems(variant.units, "unit"),
     rooms: overrideItems(variant.rooms, "room"),
     corridors: (overrideItems(variant.corridors, "corridor") || []).map((corridor) => {
       // An edited corridor's centerline is re-derived from its new outline so
       // the dashed circulation line keeps tracking the polygon.
-      if (!corridor || !corridor.edited || !corridor.centerline) {
+      if (!corridor || !overrides.corridor || !overrides.corridor[String(corridor.id || "")] || !corridor.centerline) {
         return corridor;
       }
       const bounds = boundsOfPoints(corridor.polygon ? corridor.polygon.points : null);
@@ -8695,6 +8910,14 @@ function applyGeometryOverrides(variant) {
     ));
     result.metrics = recomputeEditedMetrics(variant, result);
   }
+  const validationResult = state.editValidations[variant.variantId];
+  const validationCurrent = validationResult && validationResult.signature === geometryEditSignature(variant.variantId);
+  if (!forValidation && validationCurrent) {
+    result.validation = clone(validationResult.validation);
+    result.metrics = clone(validationResult.metrics || result.metrics);
+    result.status = validationResult.status || (result.validation.passed ? "valid" : "failed");
+    return result;
+  }
   const priorChecks = variant.validation && Array.isArray(variant.validation.checks)
     ? variant.validation.checks
     : [];
@@ -8705,7 +8928,7 @@ function applyGeometryOverrides(variant) {
       name: "manual_edit_requires_validation",
       passed: false,
       severity: "error",
-      reason: "Manual geometry edits have not been checked by the engine. Regenerate or reset the edits before production export.",
+      reason: "Manual geometry edits have not been checked. Run checks, reset this variant, or reset all edits before production export.",
       sourceId: variant.variantId
     }])
   };
@@ -8792,6 +9015,35 @@ function setGeometryOverride(variantId, kind, id, points) {
     state.geometryEdits[variantId][kind] = {};
   }
   state.geometryEdits[variantId][kind][String(id)] = points;
+  delete state.editValidations[variantId];
+}
+
+function geometryEditSignature(variantId) {
+  return JSON.stringify(state.geometryEdits[variantId] || {});
+}
+
+function hasGeometryOverridesFor(variantId) {
+  const overrides = state.geometryEdits[variantId];
+  return Boolean(overrides && Object.keys(overrides).some((kind) => Object.keys(overrides[kind] || {}).length > 0));
+}
+
+function planTrustState(variant) {
+  const variantId = variant && variant.variantId ? variant.variantId : state.selectedVariantId;
+  const hasEdits = hasGeometryOverridesFor(variantId);
+  const result = variantId ? state.editValidations[variantId] : null;
+  const validationCurrent = Boolean(result && result.signature === geometryEditSignature(variantId));
+  const validationPassed = validationCurrent
+    ? Boolean(result.validation && result.validation.passed)
+    : Boolean(!hasEdits && variant && variant.validation && variant.validation.passed);
+  return {
+    hasEdits,
+    validationCurrent,
+    validationPassed,
+    derivedStale: hasEdits,
+    productionReady: validationPassed && !hasEdits && !state.inputDirty && !state.previewStale,
+    state: state.busy ? "validating" : hasEdits && !validationCurrent ? "manual-unvalidated" :
+      validationPassed ? "current" : "invalid"
+  };
 }
 
 function hasGeometryOverrides() {
@@ -9064,7 +9316,28 @@ function formatInput() {
 
 async function copyOutput() {
   const text = els.outputJson.textContent || "{}";
-  await copyText(text, "Output JSON copied");
+  const variant = selectedVariant(currentVisualOutput());
+  await copyText(text, planTrustState(variant).hasEdits ? "Studio edited-plan JSON copied" : "Engine output JSON copied");
+}
+
+function buildPlanArtifact(output) {
+  const variant = selectedVariant(output);
+  const trust = planTrustState(variant);
+  if (!variant || !trust.hasEdits) {
+    return output;
+  }
+  return {
+    schemaVersion: "studio-edited-plan-1.0",
+    projectId: output.projectId || "",
+    baseEngineSchemaVersion: output.metadata ? output.metadata.schemaVersion : "1.2",
+    variant,
+    trust: {
+      state: trust.validationCurrent ? trust.validationPassed ? "validated-geometry" : "invalid" : "manual-unvalidated",
+      authoritativeValidation: trust.validationCurrent,
+      derivedArtifactsStale: true,
+      productionReady: false
+    }
+  };
 }
 
 function buildHypergraphText() {
@@ -9723,7 +9996,7 @@ function buildRhinoHandoffText() {
     // True when the geometry below includes manual studio edits on top of the
     // engine result (room/wall moves), so downstream consumers can tell a
     // hand-tuned plan from a raw generation.
-    manualEdits: Boolean(variant.editState && variant.editState.manual),
+    manualEdits: planTrustState(variant).hasEdits,
     stableExternalIds: true,
     layers: output.metadata ? output.metadata.layers : {},
     geometryCounts: {
@@ -9764,7 +10037,7 @@ function buildBimHandoffText() {
     schemaVersion: output.metadata ? output.metadata.schemaVersion : null,
     project: state.input ? state.input.project : null,
     selectedVariant: variant.variantId,
-    manualEdits: Boolean(variant.editState && variant.editState.manual),
+    manualEdits: planTrustState(variant).hasEdits,
     ifcGuidSource: "externalId",
     spaces: (variant.units || []).map((unit) => ({
       id: unit.id,

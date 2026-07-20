@@ -63,6 +63,59 @@ namespace FloorPlanGeneration.Tests
         }
 
         [Fact]
+        public void ExistingVariantValidation_EnforcesStrictRoomAndDoorRules()
+        {
+            EngineInput input = RectangularInput(seed: 1234, variantCount: 1);
+            EngineOutput generated = new FloorPlanEngine().Generate(input);
+            LayoutVariant variant = Assert.Single(generated.Variants);
+            input.GenerationSettings.Strictness = "strict";
+            input.Rules.DoorWidth = 1.2;
+            RoomTypeRule bedroomRule = input.Program.RoomTypes.FirstOrDefault(rule => rule.Type == "bedroom");
+            if (bedroomRule == null)
+            {
+                bedroomRule = new RoomTypeRule { Type = "bedroom" };
+                input.Program.RoomTypes.Add(bedroomRule);
+            }
+            bedroomRule.MinWidth = 20.0;
+            bedroomRule.MinDepth = 20.0;
+            bedroomRule.MinArea = 200.0;
+            bedroomRule.MaxAspect = 1.1;
+
+            EngineOutput validated = new FloorPlanEngine().ValidateVariant(input, variant);
+            LayoutVariant result = Assert.Single(validated.Variants);
+
+            Assert.Equal("failed", validated.Status);
+            Assert.Contains(result.Validation.Checks, check => check.Name == "room_min_width" && !check.Passed);
+            Assert.Contains(result.Validation.Checks, check => check.Name == "room_min_area" && !check.Passed);
+            Assert.Contains(result.Validation.Checks, check => check.Name == "door_configured_width" && !check.Passed);
+        }
+
+        [Fact]
+        public void UnknownLayoutMode_IsRejectedInsteadOfFallingThrough()
+        {
+            EngineInput input = RectangularInput(seed: 1234, variantCount: 1);
+            input.GenerationSettings.LayoutMode = "typo_mode";
+
+            EngineOutput output = new FloorPlanEngine().Validate(input);
+
+            Assert.Equal("failed", output.Status);
+            Assert.Contains(output.Diagnostics, diagnostic => diagnostic.Code == "input.invalid_layout_mode");
+        }
+
+        [Fact]
+        public void ExistingVariantValidation_RejectsTopologyDoorEdgesThatDoNotMatchPhysicalDoors()
+        {
+            EngineInput input = RectangularInput(seed: 1234, variantCount: 1);
+            LayoutVariant variant = Assert.Single(new FloorPlanEngine().Generate(input).Variants);
+            variant.Topology.Edges.RemoveAll(edge => edge.Kind == "has_door");
+
+            LayoutVariant result = Assert.Single(new FloorPlanEngine().ValidateVariant(input, variant).Variants);
+
+            Assert.Contains(result.Validation.Checks, check =>
+                check.Name == "topology_matches_doors" && !check.Passed);
+        }
+
+        [Fact]
         public void GeneratedElementsExposeStableExternalIdsAndLayerValidationChecks()
         {
             EngineOutput output = new FloorPlanEngine().Generate(RectangularInput(seed: 20260519, variantCount: 3));
@@ -140,7 +193,7 @@ namespace FloorPlanGeneration.Tests
             // hook — failures become reproducible from the log without the
             // contract carrying machine-specific text.
             Assert.Contains("\"engine.exception_detail\"", engine, StringComparison.Ordinal);
-            Assert.Equal(2, CountOccurrences(engine, "return UnexpectedFailureOutput("));
+            Assert.Equal(3, CountOccurrences(engine, "return UnexpectedFailureOutput("));
             Assert.Contains("OnUnexpectedException", engine, StringComparison.Ordinal);
         }
 
@@ -436,10 +489,11 @@ namespace FloorPlanGeneration.Tests
                     }
                     while (changed);
 
-                    Assert.Contains(unit.Id, reachable);
-                    Assert.All(
-                        variant.Rooms.Where(room => string.Equals(room.UnitId, unit.Id, StringComparison.OrdinalIgnoreCase)),
-                        room => Assert.Contains(room.Id, reachable));
+                    List<RoomLayout> unitRooms = variant.Rooms
+                        .Where(room => string.Equals(room.UnitId, unit.Id, StringComparison.OrdinalIgnoreCase))
+                        .ToList();
+                    Assert.NotEmpty(unitRooms);
+                    Assert.All(unitRooms, room => Assert.Contains(room.Id, reachable));
                 });
             });
         }
@@ -998,6 +1052,28 @@ namespace FloorPlanGeneration.Tests
         }
 
         [Fact]
+        public async Task WebApiValidateVariant_AcceptsCanonicalEngineGeometry()
+        {
+            EngineInput input = RectangularInput(seed: 321, variantCount: 1);
+            LayoutVariant variant = Assert.Single(new FloorPlanEngine().Generate(input).Variants);
+            variant.Topology = null;
+
+            using (WebApplicationFactory<global::Program> factory = new WebApplicationFactory<global::Program>())
+            using (HttpClient client = factory.CreateClient())
+            using (HttpResponseMessage response = await client.PostAsJsonAsync("/api/validate-variant", new
+            {
+                input,
+                variant
+            }))
+            {
+                response.EnsureSuccessStatusCode();
+                using JsonDocument body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+                Assert.Equal(1, body.RootElement.GetProperty("variantCount").GetInt32());
+                Assert.Equal(1, body.RootElement.GetProperty("validVariantCount").GetInt32());
+            }
+        }
+
+        [Fact]
         public async Task WebApiGenerate_DisablesResponseCaching()
         {
             using (WebApplicationFactory<global::Program> factory = new WebApplicationFactory<global::Program>())
@@ -1318,7 +1394,8 @@ namespace FloorPlanGeneration.Tests
                 // Entry door on the dwelling shell plus interior doors reaching every room.
                 DoorOpening entry = variant.DoorsOpenings.FirstOrDefault(d => d.HostWall == "wall-entry-" + unit.Id);
                 Assert.NotNull(entry);
-                Assert.Contains(unit.Id, entry.ConnectsSpaces);
+                Assert.Contains("outside", entry.ConnectsSpaces);
+                Assert.Contains(entry.ConnectsSpaces, id => variant.Rooms.Any(room => room.Id == id));
                 HashSet<string> reachable = new HashSet<string>(
                     variant.DoorsOpenings.SelectMany(d => d.ConnectsSpaces),
                     System.StringComparer.OrdinalIgnoreCase);
@@ -1326,6 +1403,53 @@ namespace FloorPlanGeneration.Tests
             }
 
             EngineOutput repeated = new FloorPlanEngine().Generate(SingleDwellingInput(4242, 4, 8.4, 6.4, "studio"));
+            Assert.Equal(Signatures(output), Signatures(repeated));
+        }
+
+        [Fact]
+        public void SingleDwellingMode_SelectsExteriorUsableRegionAroundHolesAndObstacles()
+        {
+            EngineInput input = SingleDwellingInput(818, 3, 12.0, 9.0, "studio");
+            input.Floorplate.Holes.Add(new PolygonInput
+            {
+                Id = "void-1",
+                Points = Polygon2.Rectangle("void-1", 5.0, 3.0, 7.0, 5.0)
+                    .Vertices.Select(point => point.Clone()).ToList()
+            });
+            input.FixedElements.Add(new FixedElementInput
+            {
+                Id = "column-zone",
+                Type = "structure",
+                BlocksGeneration = true,
+                Polygon = new PolygonInput
+                {
+                    Id = "column-zone",
+                    Points = Polygon2.Rectangle("column-zone", 8.0, 2.0, 10.0, 4.0)
+                        .Vertices.Select(point => point.Clone()).ToList()
+                }
+            });
+
+            EngineOutput output = new FloorPlanEngine().Generate(input);
+
+            Assert.Equal("succeeded", output.Status);
+            Assert.All(output.Variants, variant =>
+            {
+                UnitLayout unit = Assert.Single(variant.Units);
+                Polygon2 unitPolygon = ToPolygon(unit.Polygon);
+                Assert.False(GeometryPredicates.PolygonsOverlapArea(
+                    unitPolygon,
+                    Polygon2.Rectangle("void-1", 5.0, 3.0, 7.0, 5.0),
+                    0.01));
+                Assert.False(GeometryPredicates.PolygonsOverlapArea(
+                    unitPolygon,
+                    Polygon2.Rectangle("column-zone", 8.0, 2.0, 10.0, 4.0),
+                    0.01));
+                Assert.True(variant.Validation.Passed);
+            });
+            Assert.Contains(output.Variants.SelectMany(variant => variant.Diagnostics), diagnostic =>
+                diagnostic.Code == "dwelling.usable_region_selected");
+
+            EngineOutput repeated = new FloorPlanEngine().Generate(input);
             Assert.Equal(Signatures(output), Signatures(repeated));
         }
 

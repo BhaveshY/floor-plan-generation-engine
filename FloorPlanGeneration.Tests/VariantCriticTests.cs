@@ -89,7 +89,7 @@ namespace FloorPlanGeneration.Tests
             RoomLayout bedroom = Room("R1", "U1", "bedroom", daylight: true, 0, 0, 4, 4);
             UnitLayout unit = Unit("U1", "studio", bedroom);
             CorridorLayout corridor = new CorridorLayout { Id = "C1" };
-            DoorOpening door = new DoorOpening { Id = "D1", ConnectsSpaces = new List<string> { "U1", "C1" } };
+            DoorOpening door = new DoorOpening { Id = "D1", ConnectsSpaces = new List<string> { "R1", "C1" } };
             LayoutVariant variant = Variant("v1", new[] { unit }, new[] { bedroom }, new[] { corridor }, new[] { door }, passed: true);
 
             QualityCritique critique = VariantCritic.Critique(new[] { variant }, PortfolioPriors.Default(), Tol, CritiqueThresholds.Default());

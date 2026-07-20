@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.Globalization;
 using System.Linq;
 using FloorPlanGeneration.Geometry;
@@ -40,22 +39,13 @@ namespace FloorPlanGeneration.Generation
             requested = Math.Max(1, Math.Min(20, requested));
             int timeLimitMilliseconds = _input.Source.GenerationSettings != null ? _input.Source.GenerationSettings.TimeLimitMilliseconds : 1000;
             timeLimitMilliseconds = Math.Max(1, timeLimitMilliseconds);
+            int workBudget = Math.Max(1, Math.Min(requested, timeLimitMilliseconds / 50));
             bool singleDwelling = FloorPlanEngine.IsSingleDwelling(_input.Source);
             bool staedtebau = FloorPlanEngine.IsStaedtebau(_input.Source);
-            Stopwatch stopwatch = Stopwatch.StartNew();
             List<LayoutVariant> variants = new List<LayoutVariant>();
 
-            for (int i = 0; i < requested; i++)
+            for (int i = 0; i < workBudget; i++)
             {
-                if (i > 0 && stopwatch.ElapsedMilliseconds >= timeLimitMilliseconds)
-                {
-                    Diagnostics.Add(Diagnostic.Warning(
-                        "generation.time_limit_reached",
-                        "Generation stopped after reaching timeLimitMilliseconds; returned completed variants only.",
-                        "generationSettings.timeLimitMilliseconds"));
-                    break;
-                }
-
                 int seed = CombineSeed(_input.Source.Project.Seed, i);
                 SeededRandom random = new SeededRandom(seed);
                 List<Diagnostic> diagnostics = new List<Diagnostic>();
@@ -76,6 +66,14 @@ namespace FloorPlanGeneration.Generation
                 }
 
                 variants.Add(variant);
+            }
+
+            if (workBudget < requested)
+            {
+                Diagnostics.Add(Diagnostic.Warning(
+                    "generation.work_budget_reached",
+                    "Generation stopped at the deterministic work budget derived from timeLimitMilliseconds.",
+                    "generationSettings.timeLimitMilliseconds"));
             }
 
             return variants;
@@ -1104,14 +1102,6 @@ namespace FloorPlanGeneration.Generation
             {
                 graph.AddNode(unit.Id, "unit", unit.Id, "floorplate");
                 graph.AddEdge(unit.Id, "floorplate", "belongs_to", "unit containment");
-                if (variant.Corridors.Count > 0)
-                {
-                    graph.AddEdge(unit.Id, variant.Corridors[0].Id, "has_door", "unit entry");
-                }
-                else
-                {
-                    graph.AddEdge(unit.Id, "outside", "has_door", "dwelling entry door");
-                }
                 if (unit.FacadeLength > _tolerance)
                 {
                     graph.AddEdge(unit.Id, "outside", "has_facade", "daylight facade exposure");
@@ -1133,6 +1123,8 @@ namespace FloorPlanGeneration.Generation
                     }
                 }
             }
+
+            DoorNetworkBuilder.AddDoorEdges(graph, variant.DoorsOpenings);
 
             graph.Hypergraph = BuildHypergraph(variant, graph);
             return graph;
@@ -1163,7 +1155,8 @@ namespace FloorPlanGeneration.Generation
                     true,
                     corridor.Polygon);
                 corridorNode.Connected = variant.Units
-                    .Where(unit => variant.DoorsOpenings.Any(door => door.ConnectsSpaces.Contains(unit.Id) && door.ConnectsSpaces.Contains(corridor.Id)))
+                    .Where(unit => unit.Rooms.Any(room => variant.DoorsOpenings.Any(door =>
+                        door.ConnectsSpaces.Contains(room.Id) && door.ConnectsSpaces.Contains(corridor.Id))))
                     .Select(unit => unit.Id)
                     .Concat(_input.FixedElements
                         .Where(f => graph.Edges.Any(e => e.From == f.Id && e.To == corridor.Id))

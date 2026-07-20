@@ -51,11 +51,25 @@ namespace FloorPlanGeneration.Generation
             int variantIndex,
             List<Diagnostic> diagnostics)
         {
-            Bounds2 bounds = _input.Floorplate.Bounds();
+            Polygon2 dwellingRegion = FindDwellingRegion();
+            if (dwellingRegion == null)
+            {
+                variant.Status = "failed";
+                diagnostics.Add(Diagnostic.Error(
+                    "dwelling.no_usable_region",
+                    "No exterior-connected rectangular region remains after holes and blocking elements.",
+                    _input.Floorplate.SourceId));
+                return;
+            }
+            Bounds2 bounds = dwellingRegion.Bounds();
             string type = DwellingType(mixPlanner);
             UnitTypeTarget target = mixPlanner.FindTarget(type);
 
-            string[] sides = new[] { "south", "east", "north", "west" };
+            string[] sides = ExteriorSides(bounds).ToArray();
+            if (sides.Length == 0)
+            {
+                sides = new[] { "south" };
+            }
             string entrySide = sides[(variantIndex + random.Next(0, sides.Length)) % sides.Length];
             bool vertical = entrySide == "east" || entrySide == "west";
             double frameWidth = vertical ? bounds.Height : bounds.Width;
@@ -65,12 +79,20 @@ namespace FloorPlanGeneration.Generation
             {
                 Id = "unit-dwelling-01",
                 Type = type,
-                Polygon = GeometryCleaner.ToPolygonInput(
-                    Polygon2.Rectangle("unit-dwelling-01", bounds.MinX, bounds.MinY, bounds.MaxX, bounds.MaxY)),
-                Area = Math.Round(bounds.Width * bounds.Height, 4),
-                FacadeLength = Math.Round(2.0 * (bounds.Width + bounds.Height), 4)
+                Polygon = GeometryCleaner.ToPolygonInput(dwellingRegion),
+                Area = Math.Round(dwellingRegion.Area(), 4),
+                FacadeLength = Math.Round(ExteriorSides(bounds).Sum(side => BoundaryOverlap(side, bounds)), 4)
             };
             variant.Units.Add(unit);
+
+            double grossArea = _input.Floorplate.Area() - _input.Holes.Sum(hole => hole.Area());
+            if (dwellingRegion.Area() + _tolerance < grossArea)
+            {
+                diagnostics.Add(Diagnostic.Info(
+                    "dwelling.usable_region_selected",
+                    "Selected the largest exterior-connected rectangular dwelling region that avoids holes and blocking elements.",
+                    dwellingRegion.SourceId));
+            }
 
             List<FrameRect> rooms = LayoutRooms(frameWidth, frameDepth, type, style, diagnostics);
             foreach (FrameRect room in rooms)
@@ -93,6 +115,100 @@ namespace FloorPlanGeneration.Generation
             variant.DoorsOpenings.AddRange(CreateDoors(unit, bounds, entrySide, entryRoomId, hubRoomId, wallBySegment));
             variant.Labels.AddRange(CreateLabels(unit));
             variant.Rooms.AddRange(unit.Rooms);
+        }
+
+        private Polygon2 FindDwellingRegion()
+        {
+            List<double> xs = _input.Floorplate.Vertices.Select(point => point.X).ToList();
+            List<double> ys = _input.Floorplate.Vertices.Select(point => point.Y).ToList();
+            foreach (Polygon2 obstacle in _input.Holes.Concat(_input.FixedElements
+                .Where(element => element.BlocksGeneration)
+                .Select(element => element.Polygon)))
+            {
+                xs.AddRange(obstacle.Vertices.Select(point => point.X));
+                ys.AddRange(obstacle.Vertices.Select(point => point.Y));
+            }
+
+            xs = xs.Distinct().OrderBy(value => value).ToList();
+            ys = ys.Distinct().OrderBy(value => value).ToList();
+            Polygon2 best = null;
+            for (int xi = 0; xi < xs.Count - 1; xi++)
+            {
+                for (int xj = xi + 1; xj < xs.Count; xj++)
+                {
+                    for (int yi = 0; yi < ys.Count - 1; yi++)
+                    {
+                        for (int yj = yi + 1; yj < ys.Count; yj++)
+                        {
+                            Polygon2 candidate = Polygon2.Rectangle(
+                                "unit-dwelling-01",
+                                xs[xi],
+                                ys[yi],
+                                xs[xj],
+                                ys[yj]);
+                            if (!IsUsableDwellingRegion(candidate) ||
+                                best != null && !IsBetterRegion(candidate, best))
+                            {
+                                continue;
+                            }
+
+                            best = candidate;
+                        }
+                    }
+                }
+            }
+
+            return best;
+        }
+
+        private bool IsUsableDwellingRegion(Polygon2 candidate)
+        {
+            return candidate.Area() > _tolerance &&
+                GeometryPredicates.ContainsPolygon(_input.Floorplate, candidate, _tolerance) &&
+                GeometryPredicates.SharedBoundaryLength(_input.Floorplate, candidate, _tolerance) > _tolerance &&
+                !_input.Holes.Any(hole => GeometryPredicates.PolygonsOverlapArea(candidate, hole, _tolerance)) &&
+                !_input.FixedElements.Where(element => element.BlocksGeneration)
+                    .Any(element => GeometryPredicates.PolygonsOverlapArea(candidate, element.Polygon, _tolerance));
+        }
+
+        private static bool IsBetterRegion(Polygon2 candidate, Polygon2 current)
+        {
+            double areaDifference = candidate.Area() - current.Area();
+            if (Math.Abs(areaDifference) > 1e-9)
+            {
+                return areaDifference > 0.0;
+            }
+
+            Bounds2 next = candidate.Bounds();
+            Bounds2 best = current.Bounds();
+            return next.MinY < best.MinY || next.MinY == best.MinY &&
+                (next.MinX < best.MinX || next.MinX == best.MinX &&
+                    (next.MaxY < best.MaxY || next.MaxY == best.MaxY && next.MaxX < best.MaxX));
+        }
+
+        private IEnumerable<string> ExteriorSides(Bounds2 bounds)
+        {
+            if (BoundaryOverlap("south", bounds) > _tolerance) yield return "south";
+            if (BoundaryOverlap("east", bounds) > _tolerance) yield return "east";
+            if (BoundaryOverlap("north", bounds) > _tolerance) yield return "north";
+            if (BoundaryOverlap("west", bounds) > _tolerance) yield return "west";
+        }
+
+        private double BoundaryOverlap(string side, Bounds2 bounds)
+        {
+            bool vertical = side == "east" || side == "west";
+            double line = side == "east" ? bounds.MaxX : side == "west" ? bounds.MinX :
+                side == "north" ? bounds.MaxY : bounds.MinY;
+            double lo = vertical ? bounds.MinY : bounds.MinX;
+            double hi = vertical ? bounds.MaxY : bounds.MaxX;
+            return _input.Floorplate.Edges().Where(edge => vertical
+                    ? Math.Abs(edge.Start.X - line) <= _tolerance && Math.Abs(edge.End.X - line) <= _tolerance
+                    : Math.Abs(edge.Start.Y - line) <= _tolerance && Math.Abs(edge.End.Y - line) <= _tolerance)
+                .Sum(edge => Math.Max(0.0, Math.Min(hi, vertical
+                    ? Math.Max(edge.Start.Y, edge.End.Y)
+                    : Math.Max(edge.Start.X, edge.End.X)) - Math.Max(lo, vertical
+                    ? Math.Min(edge.Start.Y, edge.End.Y)
+                    : Math.Min(edge.Start.X, edge.End.X))));
         }
 
         /// <summary>
@@ -821,7 +937,7 @@ namespace FloorPlanGeneration.Generation
                 Location = entryLocation,
                 Width = doorWidth,
                 HostWall = "wall-entry-" + unit.Id,
-                ConnectsSpaces = new List<string> { unit.Id, entryRoom.Id }
+                ConnectsSpaces = new List<string> { "outside", entryRoom.Id }
             });
 
             // Interior doors: every room connects to the hub when they share a
@@ -858,7 +974,7 @@ namespace FloorPlanGeneration.Generation
                     {
                         Id = "door-" + unit.Id + "-room-" + doorIndex.ToString("00", CultureInfo.InvariantCulture),
                         Location = location,
-                        Width = Math.Min(doorWidth, 0.9),
+                        Width = doorWidth,
                         HostWall = hostWall,
                         ConnectsSpaces = new List<string> { host.Id, room.Id }
                     });

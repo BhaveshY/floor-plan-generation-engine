@@ -108,7 +108,7 @@ namespace FloorPlanGeneration.Generation
                     {
                         Id = "door-" + unit.Id + "-room-" + doorIndex.ToString("00", CultureInfo.InvariantCulture),
                         Location = location,
-                        Width = Math.Min(_input.Source.Rules.DoorWidth, 0.9),
+                        Width = _input.Source.Rules.DoorWidth,
                         HostWall = wall.Id,
                         ConnectsSpaces = new List<string> { host.Id, room.Id }
                     });
@@ -153,11 +153,9 @@ namespace FloorPlanGeneration.Generation
                 location = new Point2(x, y);
             }
 
-            List<string> connects = new List<string> { unit.Id, corridor.Id };
-            if (entryRoom != null)
-            {
-                connects.Add(entryRoom.Id);
-            }
+            List<string> connects = entryRoom != null
+                ? new List<string> { corridor.Id, entryRoom.Id }
+                : new List<string> { corridor.Id, unit.Id };
 
             return new DoorOpening
             {

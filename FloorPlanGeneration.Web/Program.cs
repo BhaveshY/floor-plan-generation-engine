@@ -15,6 +15,8 @@ using Microsoft.Extensions.Logging;
 
 const int MaxGenerateRequestBodyKilobytes = 256;
 const long MaxGenerateRequestBodyBytes = MaxGenerateRequestBodyKilobytes * 1024L;
+const int MaxVariantValidationRequestBodyMegabytes = 4;
+const long MaxVariantValidationRequestBodyBytes = MaxVariantValidationRequestBodyMegabytes * 1024L * 1024L;
 const int MaxPromptRequestBodyKilobytes = 16;
 const long MaxPromptRequestBodyBytes = MaxPromptRequestBodyKilobytes * 1024L;
 const int RequestReadBufferBytes = 16 * 1024;
@@ -82,7 +84,8 @@ app.MapGet("/api/health", async () =>
 
     bool schemasOk =
         await ReadArtifactOrNullAsync(Path.Combine("schemas", "floor-plan-engine-input.schema.json")) != null &&
-        await ReadArtifactOrNullAsync(Path.Combine("schemas", "floor-plan-engine-output.schema.json")) != null;
+        await ReadArtifactOrNullAsync(Path.Combine("schemas", "floor-plan-engine-output.schema.json")) != null &&
+        await ReadArtifactOrNullAsync(Path.Combine("schemas", "studio-edited-plan.schema.json")) != null;
 
     return Results.Json(new
     {
@@ -135,6 +138,13 @@ app.MapGet("/api/manifest", () => Results.Json(new
             path = "/api/generate",
             body = "{ input, sampleName, seed, variants, validateOnly }",
             result = "Response summary plus full EngineOutput JSON."
+        },
+        new
+        {
+            method = "POST",
+            path = "/api/validate-variant",
+            body = "{ input, variant }",
+            result = "Authoritative validation and refreshed metrics for generated or studio-edited geometry."
         },
         new
         {
@@ -219,9 +229,13 @@ app.MapGet("/api/schemas/{kind}", async (string kind) =>
     {
         fileName = "floor-plan-engine-output.schema.json";
     }
+    else if (string.Equals(kind, "studio-edit", StringComparison.OrdinalIgnoreCase))
+    {
+        fileName = "studio-edited-plan.schema.json";
+    }
     else
     {
-        return Results.BadRequest(new { error = "invalid_schema_kind", message = "Use 'input' or 'output'." });
+        return Results.BadRequest(new { error = "invalid_schema_kind", message = "Use 'input', 'output', or 'studio-edit'." });
     }
 
     string json = await ReadArtifactOrNullAsync(Path.Combine("schemas", fileName));
@@ -335,6 +349,41 @@ app.MapPost("/api/generate", async (HttpRequest httpRequest) =>
     }
 
     return Results.Json(BuildResponse(output, request.ValidateOnly));
+});
+
+app.MapPost("/api/validate-variant", async (HttpRequest httpRequest) =>
+{
+    string correlationId = httpRequest.HttpContext.TraceIdentifier;
+    if (!IsJsonRequest(httpRequest))
+    {
+        return UnsupportedMediaTypeResult(correlationId);
+    }
+
+    VariantValidationRequest request;
+    try
+    {
+        request = await ReadBoundedJsonBodyAsync<VariantValidationRequest>(
+            httpRequest,
+            MaxVariantValidationRequestBodyBytes);
+        if (request == null || request.Input == null || request.Variant == null)
+        {
+            throw new ArgumentException("Input and variant are required.");
+        }
+    }
+    catch (PayloadTooLargeException)
+    {
+        return PayloadTooLargeResult(correlationId, "Variant validation requests exceed the maximum request size.");
+    }
+    catch (Exception ex) when (ex is ArgumentException || ex is JsonException || ex is IOException)
+    {
+        app.Logger.LogWarning(ex, "Invalid variant validation request [{CorrelationId}]", correlationId);
+        return InvalidRequestResult(correlationId);
+    }
+
+    FloorPlanEngine engine = new FloorPlanEngine();
+    engine.OnUnexpectedException = ex => app.Logger.LogError(ex, "Variant validation failure [{CorrelationId}]", correlationId);
+    EngineOutput output = engine.ValidateVariant(request.Input, request.Variant, false);
+    return Results.Json(BuildResponse(output, true));
 });
 
 // Unknown API paths return a JSON 404 instead of the HTML shell, so automation
@@ -701,6 +750,12 @@ public sealed class GenerationRequest
     public int? Seed { get; set; }
     public int? Variants { get; set; }
     public bool ValidateOnly { get; set; }
+}
+
+public sealed class VariantValidationRequest
+{
+    public EngineInput Input { get; set; }
+    public LayoutVariant Variant { get; set; }
 }
 
 public sealed class PayloadTooLargeException : Exception

@@ -409,13 +409,14 @@ namespace FloorPlanGeneration.Tests
             string updateExportActions = SliceFunction(app, "updateExportActions");
             string renderExportSummary = SliceFunction(app, "renderExportSummary");
 
-            Assert.Contains("JSON.stringify(visualOutput", renderAll, StringComparison.Ordinal);
-            Assert.Contains("status: \"edited\"", applyGeometryOverrides, StringComparison.Ordinal);
-            Assert.Contains("validation: \"required\"", applyGeometryOverrides, StringComparison.Ordinal);
+            Assert.Contains("JSON.stringify(buildPlanArtifact(visualOutput)", renderAll, StringComparison.Ordinal);
+            Assert.Contains("status: \"failed\"", applyGeometryOverrides, StringComparison.Ordinal);
+            Assert.Contains("state.editValidations", applyGeometryOverrides, StringComparison.Ordinal);
             Assert.Contains("manual_edit_requires_validation", applyGeometryOverrides, StringComparison.Ordinal);
             Assert.Contains("passed: false", applyGeometryOverrides, StringComparison.Ordinal);
             Assert.Contains("severity: \"error\"", applyGeometryOverrides, StringComparison.Ordinal);
-            Assert.Contains("variant.validation.passed === true", updateExportActions, StringComparison.Ordinal);
+            Assert.Contains("kind === \"room\" && bounds", applyGeometryOverrides, StringComparison.Ordinal);
+            Assert.Contains("planTrustState(variant).productionReady", updateExportActions, StringComparison.Ordinal);
             Assert.Contains("!validatedVariant", updateExportActions, StringComparison.Ordinal);
             Assert.Contains("exportReady ? \"Yes\" : \"No\"", renderExportSummary, StringComparison.Ordinal);
         }
@@ -484,10 +485,23 @@ namespace FloorPlanGeneration.Tests
             string setInput = SliceFunction(app, "setInput");
             string handleSetupInput = SliceFunction(app, "handleSetupInput");
             string generateFromPrompt = SliceFunction(app, "generateFromPrompt");
+            string beginFormEditTransaction = SliceFunction(app, "beginFormEditTransaction");
+            string commitFormEditTransaction = SliceFunction(app, "commitFormEditTransaction");
+            string applyInputMutation = SliceFunction(app, "applyInputMutation");
+            string undoEdit = SliceFunction(app, "undoEdit");
             Assert.Contains("state.undoStack = []", setInput, StringComparison.Ordinal);
             Assert.Contains("state.redoStack = []", setInput, StringComparison.Ordinal);
             Assert.Contains("state.redoStack = []", handleSetupInput, StringComparison.Ordinal);
             Assert.Contains("state.redoStack = []", generateFromPrompt, StringComparison.Ordinal);
+            Assert.Contains("beginFormEditTransaction(event)", handleSetupInput, StringComparison.Ordinal);
+            Assert.Contains("event.type === \"change\"", handleSetupInput, StringComparison.Ordinal);
+            Assert.Contains("state.formEditSnapshot = captureSnapshot()", beginFormEditTransaction, StringComparison.Ordinal);
+            Assert.Contains("window.setTimeout(commitFormEditTransaction, 450)", beginFormEditTransaction, StringComparison.Ordinal);
+            Assert.Contains("pushUndoSnapshot(snapshot)", commitFormEditTransaction, StringComparison.Ordinal);
+            Assert.Contains("updateCanvasUi(currentVisualOutput())", commitFormEditTransaction, StringComparison.Ordinal);
+            Assert.Contains("commitFormEditTransaction()", applyInputMutation, StringComparison.Ordinal);
+            Assert.Contains("pushUndoSnapshot(snapshot)", applyInputMutation, StringComparison.Ordinal);
+            Assert.Contains("commitFormEditTransaction()", undoEdit, StringComparison.Ordinal);
 
             // Disabling a focused toolbar button moves focus to a sibling so keyboard users keep
             // their place instead of dropping to <body>.
@@ -500,6 +514,24 @@ namespace FloorPlanGeneration.Tests
 
             // The canvas toolbar is a named ARIA toolbar so its label is announced.
             Assert.Contains("class=\"canvas-tools\" role=\"toolbar\"", index, StringComparison.Ordinal);
+        }
+
+        [Fact]
+        public void GeometryEditingUsesPurePolygonGuardsForOutlineVoidsAndObstacles()
+        {
+            string app = ReadWebFile("app.js");
+            string index = ReadWebFile("index.html");
+            string constraints = ReadWebFile("edit-constraints.js");
+            string nudgeSelection = SliceFunction(app, "nudgeSelection");
+            string updateGeomDrag = SliceFunction(app, "updateGeomDrag");
+
+            Assert.Contains("edit-constraints.js?v=", index, StringComparison.Ordinal);
+            Assert.Contains("function containsPolygon(", constraints, StringComparison.Ordinal);
+            Assert.Contains("function overlapsArea(", constraints, StringComparison.Ordinal);
+            Assert.Contains("function isPolygonAllowed(", constraints, StringComparison.Ordinal);
+            Assert.Contains("isLiveGeometryAllowed(nextPoints)", nudgeSelection, StringComparison.Ordinal);
+            Assert.Contains("isLiveGeometryAllowed(points)", updateGeomDrag, StringComparison.Ordinal);
+            Assert.Contains("fixed.blocksGeneration !== false", app, StringComparison.Ordinal);
         }
 
         [Fact]
@@ -762,7 +794,7 @@ namespace FloorPlanGeneration.Tests
             string diagnosticSubtitleText = SliceFunction(app, "diagnosticSubtitleText");
 
             Assert.Contains("<h3>Review Notes</h3>", index, StringComparison.Ordinal);
-            Assert.Contains("diagnosticSummary(output)", renderSubtitles, StringComparison.Ordinal);
+            Assert.Contains("diagnosticSummary(visualOutput)", renderSubtitles, StringComparison.Ordinal);
             Assert.Contains("diagnosticSubtitleText(summary)", renderSubtitles, StringComparison.Ordinal);
             Assert.DoesNotContain("issue${issueCount", renderSubtitles, StringComparison.Ordinal);
 
@@ -820,7 +852,7 @@ namespace FloorPlanGeneration.Tests
             Assert.Contains("const preview = previewOutput(output)", currentVisualOutput, StringComparison.Ordinal);
             Assert.Contains("preview.variants.map(applyGeometryOverrides)", currentVisualOutput, StringComparison.Ordinal);
             Assert.Contains("renderPreview(visualOutput)", renderAll, StringComparison.Ordinal);
-            Assert.Contains("renderDiagnostics(output)", renderAll, StringComparison.Ordinal);
+            Assert.Contains("renderDiagnostics(visualOutput)", renderAll, StringComparison.Ordinal);
             Assert.Contains("renderExportSummary(visualOutput)", renderAll, StringComparison.Ordinal);
             Assert.Contains("updateExportActions(visualOutput)", renderAll, StringComparison.Ordinal);
             Assert.Contains("state.previewStale", updateDirtyState, StringComparison.Ordinal);
@@ -1328,7 +1360,7 @@ namespace FloorPlanGeneration.Tests
             Assert.Contains("adjustUnitTargetFromInspector(action, detail)", runSelectedPlanAction, StringComparison.Ordinal);
             Assert.Contains("applyRoomMinimumFromInspector(detail)", runSelectedPlanAction, StringComparison.Ordinal);
             Assert.Contains("applyCorridorWidthFromInspector(detail)", runSelectedPlanAction, StringComparison.Ordinal);
-            Assert.Contains("const input = ensureInputShape(state.input || {})", applyInputMutation, StringComparison.Ordinal);
+            Assert.Contains("const input = ensureInputShape(clone(state.input || {}))", applyInputMutation, StringComparison.Ordinal);
             Assert.Contains("state.input = input", applyInputMutation, StringComparison.Ordinal);
             Assert.Contains("syncFormFromInput(state.input)", applyInputMutation, StringComparison.Ordinal);
             Assert.Contains("setEditorFromInput(state.input)", applyInputMutation, StringComparison.Ordinal);

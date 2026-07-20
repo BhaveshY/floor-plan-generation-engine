@@ -108,6 +108,27 @@ namespace FloorPlanGeneration.Tests
         }
 
         [Fact]
+        public void ConfiguredDoorWidthAndGeometryReconciliationApplyToStaedtebau()
+        {
+            EngineInput input = ReadInput();
+            input.Rules.DoorWidth = 1.2;
+            input.GenerationSettings.VariantCount = 2;
+
+            EngineOutput output = new FloorPlanEngine().Generate(input);
+
+            Assert.Equal("succeeded", output.Status);
+            Assert.All(output.Variants.SelectMany(variant => variant.DoorsOpenings), door =>
+                Assert.Equal(1.2, door.Width, 3));
+            Assert.All(output.Variants, variant =>
+            {
+                Assert.Contains(variant.Validation.Checks, check =>
+                    check.Name == "unit_area_matches_polygon" && check.Passed);
+                Assert.Contains(variant.Validation.Checks, check =>
+                    check.Name == "staedtebau_summary_reconciles" && check.Passed);
+            });
+        }
+
+        [Fact]
         public void AutomaticMixRanksAConstraintCleanVariantFirst()
         {
             EngineOutput output = new FloorPlanEngine().Generate(ReadInput());

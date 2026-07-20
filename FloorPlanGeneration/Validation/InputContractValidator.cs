@@ -210,6 +210,14 @@ namespace FloorPlanGeneration.Validation
                     diagnostics.Add(Diagnostic.Error("input.invalid_unit_type_weight", "Unit type weight cannot be negative or non-finite.", target.Type));
                 }
             }
+
+            foreach (RoomTypeRule roomRule in program.RoomTypes ?? new List<RoomTypeRule>())
+            {
+                if (roomRule == null || string.IsNullOrWhiteSpace(roomRule.Type))
+                {
+                    diagnostics.Add(Diagnostic.Error("input.invalid_room_type_rule", "Room type rules require a non-empty type."));
+                }
+            }
         }
 
         private static void ValidateRules(RuleSet rules, List<Diagnostic> diagnostics)
@@ -247,6 +255,16 @@ namespace FloorPlanGeneration.Validation
             if (settings.TimeLimitMilliseconds <= 0)
             {
                 diagnostics.Add(Diagnostic.Error("input.invalid_time_limit", "Generation timeLimitMilliseconds must be positive."));
+            }
+
+            string layoutMode = settings.LayoutMode ?? string.Empty;
+            if (!string.Equals(layoutMode, "multi_unit", StringComparison.OrdinalIgnoreCase) &&
+                !string.Equals(layoutMode, "single_dwelling", StringComparison.OrdinalIgnoreCase) &&
+                !string.Equals(layoutMode, "staedtebau_v2", StringComparison.OrdinalIgnoreCase))
+            {
+                diagnostics.Add(Diagnostic.Error(
+                    "input.invalid_layout_mode",
+                    "Generation layoutMode must be multi_unit, single_dwelling, or staedtebau_v2."));
             }
 
             string strictness = settings.Strictness ?? string.Empty;

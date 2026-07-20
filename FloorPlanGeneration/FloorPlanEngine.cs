@@ -81,6 +81,34 @@ namespace FloorPlanGeneration
             }
         }
 
+        /// <summary>
+        /// Validates an existing generated or studio-edited variant against the same
+        /// cleaned input and invariant set used by generation. The supplied variant is
+        /// treated as a candidate and returned with refreshed validation and metrics.
+        /// </summary>
+        public EngineOutput ValidateVariant(EngineInput input, LayoutVariant variant)
+        {
+            return ValidateVariant(input, variant, true);
+        }
+
+        public EngineOutput ValidateVariant(
+            EngineInput input,
+            LayoutVariant variant,
+            bool validateDerivedArtifacts)
+        {
+            try
+            {
+                return ValidateVariantCore(input, variant, validateDerivedArtifacts);
+            }
+            catch (Exception ex)
+            {
+                return UnexpectedFailureOutput(
+                    input,
+                    ex,
+                    "Floor plan variant validation failed unexpectedly. Review the edited geometry and try again.");
+            }
+        }
+
         private EngineOutput UnexpectedFailureOutput(EngineInput input, Exception ex, string message)
         {
             NotifyUnexpectedException(ex);
@@ -170,7 +198,7 @@ namespace FloorPlanGeneration
             foreach (LayoutVariant variant in candidates)
             {
                 NormalizeVariant(variant, output.ProjectId);
-                ValidateVariant(variant, cleaned, generator.MixPlanner);
+                ValidateVariantGeometry(variant, cleaned, generator.MixPlanner);
                 ScoreVariant(variant, cleaned, generator.MixPlanner);
                 AddDiagnosticsFromValidation(variant);
             }
@@ -228,6 +256,95 @@ namespace FloorPlanGeneration
             }
 
             return output;
+        }
+
+        private EngineOutput ValidateVariantCore(
+            EngineInput input,
+            LayoutVariant variant,
+            bool validateDerivedArtifacts)
+        {
+            EngineOutput output = new EngineOutput
+            {
+                ProjectId = ResolveProjectId(input),
+                Status = "failed"
+            };
+            if (input == null || variant == null)
+            {
+                output.Diagnostics.Add(Diagnostic.Error(
+                    "validation.variant_required",
+                    "Both EngineInput and a layout variant are required."));
+                return output;
+            }
+
+            output.Diagnostics.AddRange(InputContractValidator.Validate(input));
+            if (HasErrors(output.Diagnostics))
+            {
+                output.Metadata = BuildMetadata(input, null);
+                return output;
+            }
+
+            List<Diagnostic> defaultsDiagnostics = new List<Diagnostic>();
+            EnsureDefaults(input, defaultsDiagnostics);
+            output.Diagnostics.AddRange(defaultsDiagnostics);
+            CleanedInput cleaned = CleanInput(input);
+            output.Diagnostics.AddRange(cleaned.Diagnostics);
+            output.Metadata = BuildMetadata(input, cleaned);
+            if (HasErrors(output.Diagnostics))
+            {
+                return output;
+            }
+
+            NormalizeVariantCollections(variant);
+            UnitMixPlanner mixPlanner = new UnitMixPlanner(input.Program);
+            ValidateVariantGeometry(variant, cleaned, mixPlanner, validateDerivedArtifacts);
+            ScoreVariant(variant, cleaned, mixPlanner);
+            AddDiagnosticsFromValidation(variant);
+            output.Variants.Add(variant);
+            AddOutputValidationSummary(output);
+            output.Status = variant.Validation.Passed ? "succeeded" : "failed";
+            return output;
+        }
+
+        private static void NormalizeVariantCollections(LayoutVariant variant)
+        {
+            variant.Units = (variant.Units ?? new List<UnitLayout>()).Where(item => item != null).ToList();
+            variant.Rooms = (variant.Rooms ?? new List<RoomLayout>()).Where(item => item != null).ToList();
+            variant.Corridors = (variant.Corridors ?? new List<CorridorLayout>()).Where(item => item != null).ToList();
+            variant.Walls = (variant.Walls ?? new List<WallLayout>()).Where(item => item != null).ToList();
+            variant.DoorsOpenings = (variant.DoorsOpenings ?? new List<DoorOpening>())
+                .Where(item => item != null)
+                .ToList();
+            variant.Labels = (variant.Labels ?? new List<LabelLayout>()).Where(item => item != null).ToList();
+            variant.Unoccupied = (variant.Unoccupied ?? new List<UnoccupiedLayout>())
+                .Where(item => item != null)
+                .ToList();
+            variant.Diagnostics = variant.Diagnostics ?? new List<Diagnostic>();
+            variant.Units.ForEach(item =>
+            {
+                item.Id = item.Id ?? string.Empty;
+                item.Rooms = (item.Rooms ?? new List<RoomLayout>()).Where(room => room != null).ToList();
+                item.Extras = (item.Extras ?? new List<ExtraAreaLayout>()).Where(extra => extra != null).ToList();
+                item.Rooms.ForEach(room =>
+                {
+                    room.Id = room.Id ?? string.Empty;
+                    room.UnitId = room.UnitId ?? string.Empty;
+                });
+                item.Extras.ForEach(extra => extra.Id = extra.Id ?? string.Empty);
+            });
+            variant.Rooms.ForEach(item =>
+            {
+                item.Id = item.Id ?? string.Empty;
+                item.UnitId = item.UnitId ?? string.Empty;
+            });
+            variant.Corridors.ForEach(item => item.Id = item.Id ?? string.Empty);
+            variant.Walls.ForEach(item => item.Id = item.Id ?? string.Empty);
+            variant.DoorsOpenings.ForEach(item =>
+            {
+                item.Id = item.Id ?? string.Empty;
+                item.HostWall = item.HostWall ?? string.Empty;
+                item.ConnectsSpaces = item.ConnectsSpaces ?? new List<string>();
+            });
+            variant.Unoccupied.ForEach(item => item.Id = item.Id ?? string.Empty);
         }
 
         private EngineOutput ValidateCore(EngineInput input)
@@ -350,6 +467,20 @@ namespace FloorPlanGeneration
                     continue;
                 }
 
+                if (fixedInput.BlocksGeneration && cleaned.FixedElements
+                    .Where(element => element.BlocksGeneration)
+                    .Any(element => GeometryPredicates.PolygonsOverlapArea(
+                        element.Polygon,
+                        fixedPolygon.Polygon,
+                        tolerance)))
+                {
+                    cleaned.Diagnostics.Add(Diagnostic.Error(
+                        "geometry.blocking_fixed_elements_overlap",
+                        "Blocking fixed elements overlap; their occupied area cannot be counted independently.",
+                        fixedInput.Id));
+                    continue;
+                }
+
                 cleaned.FixedElements.Add(new CleanedFixedElement
                 {
                     Id = string.IsNullOrWhiteSpace(fixedInput.Id)
@@ -460,7 +591,11 @@ namespace FloorPlanGeneration
                 string.Equals(input.GenerationSettings.LayoutMode, "staedtebau_v2", StringComparison.OrdinalIgnoreCase);
         }
 
-        private static void ValidateVariant(LayoutVariant variant, CleanedInput input, UnitMixPlanner mixPlanner)
+        private static void ValidateVariantGeometry(
+            LayoutVariant variant,
+            CleanedInput input,
+            UnitMixPlanner mixPlanner,
+            bool validateDerivedArtifacts = true)
         {
             ValidationReport report = new ValidationReport();
             double tolerance = input.Tolerance;
@@ -490,7 +625,22 @@ namespace FloorPlanGeneration
             foreach (CorridorLayout corridor in variant.Corridors)
             {
                 Polygon2 corridorPolygon = ToPolygon(corridor.Polygon);
+                Bounds2 corridorBounds = corridorPolygon.Bounds();
                 corridorPolygons.Add(corridorPolygon);
+                AddCheck(
+                    report,
+                    "corridor_bounds_match_polygon",
+                    BoundsMatch(corridor.Bounds, corridorBounds, tolerance),
+                    "error",
+                    "Stored corridor bounds must match its polygon-derived bounds.",
+                    corridor.Id);
+                AddCheck(
+                    report,
+                    "corridor_width_matches_polygon",
+                    Math.Abs(corridor.Width - Math.Min(corridorBounds.Width, corridorBounds.Height)) <= tolerance,
+                    "error",
+                    "Stored corridor width must match the polygon's short dimension.",
+                    corridor.Id);
                 AddCheck(
                     report,
                     "corridor_width",
@@ -530,6 +680,42 @@ namespace FloorPlanGeneration
                 Polygon2 unitPolygon = ToPolygon(unit.Polygon);
                 unitPolygons[unit.Id] = unitPolygon;
                 UnitTypeTarget target = mixPlanner.FindTarget(unit.Type);
+                double measuredUnitArea = unitPolygon.Area();
+                double measuredExtraArea = (unit.Extras ?? new List<ExtraAreaLayout>())
+                    .Sum(extra => ToPolygon(extra.Polygon).Area());
+                AddCheck(
+                    report,
+                    "unit_area_matches_polygon",
+                    Math.Abs(measuredUnitArea + measuredExtraArea - unit.Area) <=
+                        Math.Max(tolerance, unit.Area * 0.0001),
+                    "error",
+                    "Stored unit area must match its base polygon plus explicit extra-area polygons.",
+                    unit.Id);
+                AddCheck(
+                    report,
+                    "unit_bounds_match_polygon",
+                    BoundsMatch(unit.Bounds, unitPolygon.Bounds(), tolerance),
+                    "error",
+                    "Stored unit bounds must match its base polygon-derived bounds.",
+                    unit.Id);
+                foreach (ExtraAreaLayout extra in unit.Extras ?? new List<ExtraAreaLayout>())
+                {
+                    Polygon2 extraPolygon = ToPolygon(extra.Polygon);
+                    AddCheck(
+                        report,
+                        "unit_extra_area_matches_polygon",
+                        Math.Abs(extra.Area - extraPolygon.Area()) <= Math.Max(tolerance, extra.Area * 0.0001),
+                        "error",
+                        "Stored extra-area value must match its polygon-derived area.",
+                        extra.Id);
+                    AddCheck(
+                        report,
+                        "unit_extra_bounds_match_polygon",
+                        BoundsMatch(extra.Bounds, extraPolygon.Bounds(), tolerance),
+                        "error",
+                        "Stored extra-area bounds must match its polygon-derived bounds.",
+                        extra.Id);
+                }
                 AddCheck(
                     report,
                     "unit_inside_floorplate",
@@ -580,6 +766,16 @@ namespace FloorPlanGeneration
                 if (staedtebau && unit.Clear != null)
                 {
                     double programmedArea = unit.Rooms.Sum(room => room.Area);
+                    double clearGeometryArea = (unit.Clear.Regions ?? new List<PolygonInput>())
+                        .Sum(region => ToPolygon(region).Area());
+                    AddCheck(
+                        report,
+                        "clear_area_matches_regions",
+                        Math.Abs(clearGeometryArea - unit.Clear.ClearArea) <=
+                            Math.Max(tolerance, unit.Clear.ClearArea * 0.0001),
+                        "error",
+                        "Stored clear area must match the sum of its region polygons.",
+                        unit.Id);
                     AddCheck(
                         report,
                         "programmed_area_within_clear_area",
@@ -607,6 +803,9 @@ namespace FloorPlanGeneration
             {
                 RoomLayout room = variant.Rooms[i];
                 Polygon2 roomPolygon = ToPolygon(room.Polygon);
+                Bounds2 roomBounds = roomPolygon.Bounds();
+                double measuredRoomArea = roomPolygon.Area();
+                RoomTypeRule roomRule = FindRoomRule(input.Source.Program, room.RoomType);
                 bool hasUnit = unitPolygons.ContainsKey(room.UnitId);
                 AddCheck(report, "room_has_unit", hasUnit, "error", "Room references an unknown unit.", room.Id);
                 if (hasUnit)
@@ -620,7 +819,80 @@ namespace FloorPlanGeneration
                         room.Id);
                 }
 
-                AddCheck(report, "room_area_positive", room.Area > tolerance, "error", "Room area must be positive.", room.Id);
+                AddCheck(report, "room_area_positive", measuredRoomArea > tolerance, "error", "Room area must be positive.", room.Id);
+                AddCheck(
+                    report,
+                    "room_area_matches_polygon",
+                    Math.Abs(measuredRoomArea - room.Area) <= Math.Max(tolerance, measuredRoomArea * 0.0001),
+                    "error",
+                    "Stored room area must match its polygon-derived area.",
+                    room.Id);
+                AddCheck(
+                    report,
+                    "room_bounds_match_polygon",
+                    BoundsMatch(room.Bounds, roomBounds, tolerance),
+                    "error",
+                    "Stored room bounds must match its polygon-derived bounds.",
+                    room.Id);
+                AddCheck(
+                    report,
+                    "room_dimensions_match_polygon",
+                    room.Dimensions != null &&
+                        Math.Abs(room.Dimensions.Width - roomBounds.Width) <= tolerance &&
+                        Math.Abs(room.Dimensions.Depth - roomBounds.Height) <= tolerance,
+                    "error",
+                    "Stored room dimensions must match its polygon-derived bounds.",
+                    room.Id);
+                double minWidth = roomRule != null && roomRule.MinWidth > 0.0 ? roomRule.MinWidth : input.Source.Rules.MinRoomWidth;
+                double minDepth = roomRule != null && roomRule.MinDepth > 0.0 ? roomRule.MinDepth : input.Source.Rules.MinRoomDepth;
+                double shortSide = Math.Min(roomBounds.Width, roomBounds.Height);
+                double longSide = Math.Max(roomBounds.Width, roomBounds.Height);
+                string roomRuleSeverity = ConfiguredRuleSeverity(input);
+                AddCheck(
+                    report,
+                    "room_min_width",
+                    staedtebau || shortSide + tolerance >= minWidth,
+                    roomRuleSeverity,
+                    "Room width is below its configured minimum.",
+                    room.Id);
+                AddCheck(
+                    report,
+                    "room_min_depth",
+                    staedtebau || longSide + tolerance >= minDepth,
+                    roomRuleSeverity,
+                    "Room depth is below its configured minimum.",
+                    room.Id);
+                if (roomRule != null && roomRule.MinArea > 0.0)
+                {
+                    AddCheck(
+                        report,
+                        "room_min_area",
+                        staedtebau || measuredRoomArea + tolerance >= roomRule.MinArea,
+                        roomRuleSeverity,
+                        "Room area is below its type minimum.",
+                        room.Id);
+                }
+                if (roomRule != null && roomRule.MaxArea > 0.0)
+                {
+                    AddCheck(
+                        report,
+                        "room_max_area",
+                        staedtebau || measuredRoomArea <= roomRule.MaxArea + tolerance,
+                        roomRuleSeverity,
+                        "Room area exceeds its type maximum.",
+                        room.Id);
+                }
+                if (roomRule != null && roomRule.MaxAspect > 0.0)
+                {
+                    double aspect = shortSide <= tolerance ? double.PositiveInfinity : longSide / shortSide;
+                    AddCheck(
+                        report,
+                        "room_max_aspect",
+                        staedtebau || aspect <= roomRule.MaxAspect + tolerance,
+                        roomRuleSeverity,
+                        "Room aspect ratio exceeds its type maximum.",
+                        room.Id);
+                }
                 for (int j = i + 1; j < variant.Rooms.Count; j++)
                 {
                     RoomLayout other = variant.Rooms[j];
@@ -638,7 +910,7 @@ namespace FloorPlanGeneration
                         room.Id + "/" + other.Id);
                 }
 
-                if (RequiresDaylight(room, input.Source.Rules))
+                if (RequiresDaylight(room, input.Source.Rules, input.Source.Program))
                 {
                     AddCheck(
                         report,
@@ -667,7 +939,26 @@ namespace FloorPlanGeneration
                 }
             }
 
-            HashSet<string> wallIds = new HashSet<string>(variant.Walls.Select(w => w.Id), StringComparer.OrdinalIgnoreCase);
+            Dictionary<string, WallLayout> wallsById = variant.Walls
+                .GroupBy(wall => wall.Id, StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(group => group.Key, group => group.First(), StringComparer.OrdinalIgnoreCase);
+            AddCheck(
+                report,
+                "wall_ids_unique",
+                wallsById.Count == variant.Walls.Count,
+                "error",
+                "Wall identifiers must be unique.",
+                variant.VariantId);
+            foreach (WallLayout wall in variant.Walls)
+            {
+                AddCheck(
+                    report,
+                    "wall_geometry_valid",
+                    ValidWallGeometry(wall, input.Floorplate, tolerance),
+                    "error",
+                    "Walls must be non-zero, axis-aligned, and contained by the floorplate.",
+                    wall.Id);
+            }
             HashSet<string> knownSpaceIds = new HashSet<string>(variant.Units.Select(u => u.Id), StringComparer.OrdinalIgnoreCase);
             foreach (CorridorLayout corridor in variant.Corridors)
             {
@@ -678,15 +969,38 @@ namespace FloorPlanGeneration
             {
                 knownSpaceIds.Add(room.Id);
             }
+            knownSpaceIds.Add("outside");
+
+            Dictionary<string, Polygon2> spacePolygons = BuildSpacePolygonIndex(variant);
 
             foreach (DoorOpening door in variant.DoorsOpenings)
             {
-                AddCheck(report, "door_host_wall_exists", wallIds.Contains(door.HostWall), "error", "Door/opening references a missing host wall.", door.Id);
+                AddCheck(
+                    report,
+                    "door_configured_width",
+                    door.Width + tolerance >= input.Source.Rules.DoorWidth,
+                    "error",
+                    "Door width is below the configured minimum.",
+                    door.Id);
+                AddCheck(
+                    report,
+                    "door_host_wall_exists",
+                    wallsById.ContainsKey(door.HostWall),
+                    "error",
+                    "Door/opening references a missing host wall.",
+                    door.Id);
                 bool connectsKnownSpaces = door.ConnectsSpaces != null &&
-                    door.ConnectsSpaces.Count >= 2 &&
+                    door.ConnectsSpaces.Count == 2 &&
                     door.ConnectsSpaces.All(id => knownSpaceIds.Contains(id));
                 AddCheck(report, "door_connects_known_spaces", connectsKnownSpaces, "error", "Door/opening must connect known spaces.", door.Id);
-                WallLayout hostWall = variant.Walls.FirstOrDefault(wall => string.Equals(wall.Id, door.HostWall, StringComparison.OrdinalIgnoreCase));
+                AddCheck(
+                    report,
+                    "door_connects_physical_spaces",
+                    connectsKnownSpaces && DoorConnectsPhysicalSpaces(door, spacePolygons, input.Floorplate, tolerance),
+                    "error",
+                    "Door/opening must lie on the shared boundary of exactly two physical spaces.",
+                    door.Id);
+                wallsById.TryGetValue(door.HostWall, out WallLayout hostWall);
                 AddCheck(
                     report,
                     "door_fits_host_wall",
@@ -698,7 +1012,7 @@ namespace FloorPlanGeneration
 
             if (!staedtebau)
             {
-                HashSet<string> reachable = ReachableSpaces(variant, IsSingleDwelling(input.Source));
+                HashSet<string> reachable = ReachableSpaces(variant, input);
                 foreach (RoomLayout room in variant.Rooms)
                 {
                     bool hasRoomDoor = variant.DoorsOpenings.Any(door =>
@@ -728,13 +1042,28 @@ namespace FloorPlanGeneration
                 "error",
                 "Generated elements must use the published generated layer names.",
                 variant.VariantId);
-            AddCheck(
-                report,
-                "hypergraph_contract",
-                HasValidHypergraph(variant),
-                "error",
-                "Variant topology must expose a valid hypergraph contract.",
-                variant.VariantId);
+            if (validateDerivedArtifacts)
+            {
+                AddCheck(
+                    report,
+                    "hypergraph_contract",
+                    HasValidHypergraph(variant),
+                    "error",
+                    "Variant topology must expose a valid hypergraph contract.",
+                    variant.VariantId);
+                AddCheck(
+                    report,
+                    "topology_matches_doors",
+                    DoorNetworkBuilder.Matches(variant.Topology, variant.DoorsOpenings),
+                    "error",
+                    "Every physical door must have exactly one matching topology edge, with no synthetic door edges.",
+                    variant.VariantId);
+            }
+
+            if (staedtebau)
+            {
+                ValidateStaedtebauAreaContract(report, variant, grossArea, input.Floorplate, tolerance);
+            }
 
             if (IsStrict(input))
             {
@@ -1053,6 +1382,85 @@ namespace FloorPlanGeneration
                 HypergraphBuilder.Validate(variant.Topology.Hypergraph).Count == 0;
         }
 
+        private static bool ValidWallGeometry(WallLayout wall, Polygon2 floorplate, double tolerance)
+        {
+            if (wall == null || wall.Centerline == null || wall.Centerline.Start == null ||
+                wall.Centerline.End == null || wall.Thickness <= 0.0)
+            {
+                return false;
+            }
+
+            Point2 start = wall.Centerline.Start;
+            Point2 end = wall.Centerline.End;
+            bool axisAligned = Math.Abs(start.X - end.X) <= tolerance || Math.Abs(start.Y - end.Y) <= tolerance;
+            return axisAligned && start.DistanceTo(end) > tolerance &&
+                GeometryPredicates.ContainsPoint(floorplate, start, tolerance, true) &&
+                GeometryPredicates.ContainsPoint(floorplate, end, tolerance, true);
+        }
+
+        private static void ValidateStaedtebauAreaContract(
+            ValidationReport report,
+            LayoutVariant variant,
+            double grossArea,
+            Polygon2 floorplate,
+            double tolerance)
+        {
+            foreach (UnoccupiedLayout unoccupied in variant.Unoccupied ?? new List<UnoccupiedLayout>())
+            {
+                Polygon2 polygon = ToPolygon(unoccupied.Polygon);
+                AddCheck(
+                    report,
+                    "unoccupied_area_matches_polygon",
+                    Math.Abs(unoccupied.Area - polygon.Area()) <= Math.Max(tolerance, unoccupied.Area * 0.0001),
+                    "error",
+                    "Stored unoccupied area must match its polygon-derived area.",
+                    unoccupied.Id);
+                AddCheck(
+                    report,
+                    "unoccupied_bounds_match_polygon",
+                    BoundsMatch(unoccupied.Bounds, polygon.Bounds(), tolerance),
+                    "error",
+                    "Stored unoccupied bounds must match its polygon-derived bounds.",
+                    unoccupied.Id);
+                AddCheck(
+                    report,
+                    "unoccupied_inside_floorplate",
+                    GeometryPredicates.ContainsPolygon(floorplate, polygon, tolerance),
+                    "error",
+                    "Unoccupied geometry must remain inside the floorplate.",
+                    unoccupied.Id);
+            }
+
+            FloorAreaSummary summary = variant.Summary;
+            bool hasSummary = summary != null && summary.Reconciliation != null;
+            AddCheck(
+                report,
+                "staedtebau_summary_present",
+                hasSummary,
+                "error",
+                "Städtebau variants must include an area reconciliation summary.",
+                variant.VariantId);
+            if (!hasSummary)
+            {
+                return;
+            }
+
+            double right = summary.FacadeArea + summary.CoreArea + summary.CorridorNetArea +
+                variant.Units.Sum(unit => unit.Area) + summary.InnerUnoccupiedArea + summary.OtherUnassignedArea;
+            bool valuesMatch = Math.Abs(summary.ExternalGrossArea - grossArea) <= tolerance &&
+                Math.Abs(summary.Reconciliation.LeftSide - summary.ExternalGrossArea) <= tolerance &&
+                Math.Abs(summary.Reconciliation.RightSide - right) <= tolerance &&
+                Math.Abs(summary.Reconciliation.Difference - Math.Abs(summary.ExternalGrossArea - right)) <= tolerance;
+            AddCheck(
+                report,
+                "staedtebau_summary_reconciles",
+                valuesMatch && summary.Reconciliation.Passed &&
+                    summary.Reconciliation.Difference <= summary.Reconciliation.Tolerance + tolerance,
+                "error",
+                "Städtebau area categories and stored reconciliation values must agree with current geometry.",
+                variant.VariantId);
+        }
+
         private static bool HasExpectedGeneratedLayers(LayoutVariant variant)
         {
             return variant.Units.All(u => string.Equals(u.Layer, LayerNames.GeneratedUnits, StringComparison.Ordinal)) &&
@@ -1293,25 +1701,44 @@ namespace FloorPlanGeneration
             IReadOnlyList<CorridorLayout> corridors,
             EngineInput input)
         {
-            if (IsSingleDwelling(input) || IsStaedtebau(input))
+            if (IsStaedtebau(input))
             {
                 return doors.Any(door => door.ConnectsSpaces != null &&
                     door.ConnectsSpaces.Contains(unit.Id, StringComparer.OrdinalIgnoreCase));
             }
 
+            HashSet<string> roomIds = new HashSet<string>(unit.Rooms.Select(room => room.Id), StringComparer.OrdinalIgnoreCase);
+            if (IsSingleDwelling(input))
+            {
+                return doors.Any(door => door.ConnectsSpaces != null &&
+                    door.ConnectsSpaces.Contains("outside", StringComparer.OrdinalIgnoreCase) &&
+                    door.ConnectsSpaces.Any(roomIds.Contains));
+            }
+
             HashSet<string> corridorIds = new HashSet<string>(corridors.Select(corridor => corridor.Id), StringComparer.OrdinalIgnoreCase);
             return doors.Any(door => door.ConnectsSpaces != null &&
-                door.ConnectsSpaces.Contains(unit.Id, StringComparer.OrdinalIgnoreCase) &&
+                door.ConnectsSpaces.Any(roomIds.Contains) &&
                 door.ConnectsSpaces.Any(corridorIds.Contains));
         }
 
-        private static HashSet<string> ReachableSpaces(LayoutVariant variant, bool singleDwelling)
+        private static HashSet<string> ReachableSpaces(LayoutVariant variant, CleanedInput input)
         {
             HashSet<string> reachable = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             Queue<string> pending = new Queue<string>();
-            IEnumerable<string> starts = singleDwelling
-                ? variant.Units.Select(unit => unit.Id)
-                : variant.Corridors.Select(corridor => corridor.Id);
+            Dictionary<string, HashSet<string>> adjacency = new Dictionary<string, HashSet<string>>(
+                StringComparer.OrdinalIgnoreCase);
+            foreach (DoorOpening door in variant.DoorsOpenings.Where(item =>
+                item.ConnectsSpaces != null && item.ConnectsSpaces.Count == 2 &&
+                item.ConnectsSpaces.All(space => !string.IsNullOrWhiteSpace(space))))
+            {
+                AddDoorNeighbor(adjacency, door.ConnectsSpaces[0], door.ConnectsSpaces[1]);
+                AddDoorNeighbor(adjacency, door.ConnectsSpaces[1], door.ConnectsSpaces[0]);
+            }
+            IEnumerable<string> starts = IsSingleDwelling(input.Source)
+                ? new[] { "outside" }
+                : variant.Corridors
+                    .Where(corridor => CorridorHasExit(corridor, input))
+                    .Select(corridor => corridor.Id);
             foreach (string start in starts)
             {
                 if (reachable.Add(start))
@@ -1323,24 +1750,100 @@ namespace FloorPlanGeneration
             while (pending.Count > 0)
             {
                 string current = pending.Dequeue();
-                foreach (DoorOpening door in variant.DoorsOpenings)
+                if (!adjacency.TryGetValue(current, out HashSet<string> neighbors))
                 {
-                    if (door.ConnectsSpaces == null || !door.ConnectsSpaces.Contains(current, StringComparer.OrdinalIgnoreCase))
-                    {
-                        continue;
-                    }
+                    continue;
+                }
 
-                    foreach (string connected in door.ConnectsSpaces)
+                foreach (string connected in neighbors)
+                {
+                    if (reachable.Add(connected))
                     {
-                        if (reachable.Add(connected))
-                        {
-                            pending.Enqueue(connected);
-                        }
+                        pending.Enqueue(connected);
                     }
                 }
             }
 
             return reachable;
+        }
+
+        private static void AddDoorNeighbor(
+            IDictionary<string, HashSet<string>> adjacency,
+            string from,
+            string to)
+        {
+            if (!adjacency.TryGetValue(from, out HashSet<string> neighbors))
+            {
+                neighbors = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                adjacency[from] = neighbors;
+            }
+            neighbors.Add(to);
+        }
+
+        private static bool CorridorHasExit(CorridorLayout corridor, CleanedInput input)
+        {
+            Polygon2 polygon = ToPolygon(corridor.Polygon);
+            bool touchesExterior = GeometryPredicates.SharedBoundaryLength(
+                polygon,
+                input.Floorplate,
+                input.Tolerance) > input.Tolerance;
+            bool touchesCore = input.FixedElements
+                .Where(element => element.BlocksGeneration)
+                .Any(element => GeometryPredicates.SharedBoundaryLength(polygon, element.Polygon, input.Tolerance) > input.Tolerance);
+            IEnumerable<Point2> accessPoints = input.Source.Access.EntryPoints
+                .Concat(input.Source.Access.VerticalCoreAccess)
+                .Concat(input.Source.Access.CorridorStartPoints)
+                .Concat(input.Source.Access.CorridorEndPoints);
+            return touchesExterior || touchesCore ||
+                accessPoints.Any(point => GeometryPredicates.ContainsPoint(polygon, point, input.Tolerance, true));
+        }
+
+        private static Dictionary<string, Polygon2> BuildSpacePolygonIndex(LayoutVariant variant)
+        {
+            Dictionary<string, Polygon2> spaces = new Dictionary<string, Polygon2>(StringComparer.OrdinalIgnoreCase);
+            foreach (UnitLayout unit in variant.Units)
+            {
+                spaces[unit.Id] = ToPolygon(unit.Polygon);
+            }
+            foreach (RoomLayout room in variant.Rooms)
+            {
+                spaces[room.Id] = ToPolygon(room.Polygon);
+            }
+            foreach (CorridorLayout corridor in variant.Corridors)
+            {
+                spaces[corridor.Id] = ToPolygon(corridor.Polygon);
+            }
+            return spaces;
+        }
+
+        private static bool DoorConnectsPhysicalSpaces(
+            DoorOpening door,
+            IReadOnlyDictionary<string, Polygon2> spaces,
+            Polygon2 floorplate,
+            double tolerance)
+        {
+            string firstId = door.ConnectsSpaces[0];
+            string secondId = door.ConnectsSpaces[1];
+            bool firstOutside = string.Equals(firstId, "outside", StringComparison.OrdinalIgnoreCase);
+            bool secondOutside = string.Equals(secondId, "outside", StringComparison.OrdinalIgnoreCase);
+            if (firstOutside || secondOutside)
+            {
+                string insideId = firstOutside ? secondId : firstId;
+                return spaces.TryGetValue(insideId, out Polygon2 inside) &&
+                    IsPointOnPolygonBoundary(inside, door.Location, tolerance) &&
+                    IsPointOnPolygonBoundary(floorplate, door.Location, tolerance);
+            }
+
+            return spaces.TryGetValue(firstId, out Polygon2 first) &&
+                spaces.TryGetValue(secondId, out Polygon2 second) &&
+                GeometryPredicates.SharedBoundaryLength(first, second, tolerance) + tolerance >= door.Width &&
+                IsPointOnPolygonBoundary(first, door.Location, tolerance) &&
+                IsPointOnPolygonBoundary(second, door.Location, tolerance);
+        }
+
+        private static bool IsPointOnPolygonBoundary(Polygon2 polygon, Point2 point, double tolerance)
+        {
+            return polygon.Edges().Any(edge => GeometryPredicates.OnSegment(edge.Start, edge.End, point, tolerance));
         }
 
         private static bool DoorFitsHostWall(DoorOpening door, WallLayout wall, double tolerance)
@@ -1387,12 +1890,28 @@ namespace FloorPlanGeneration
             });
         }
 
-        private static bool RequiresDaylight(RoomLayout room, RuleSet rules)
+        private static bool RequiresDaylight(RoomLayout room, RuleSet rules, ProgramBrief program = null)
         {
             string roomType = room.RoomType ?? string.Empty;
             bool bedroom = roomType.IndexOf("bedroom", StringComparison.OrdinalIgnoreCase) >= 0;
             bool living = roomType.IndexOf("living", StringComparison.OrdinalIgnoreCase) >= 0;
-            return (bedroom && rules.RequireDaylightForBedrooms) || (living && rules.RequireDaylightForLiving);
+            RoomTypeRule roomRule = FindRoomRule(program, roomType);
+            return (roomRule != null && roomRule.RequiresDaylight) ||
+                (bedroom && rules.RequireDaylightForBedrooms) ||
+                (living && rules.RequireDaylightForLiving);
+        }
+
+        private static RoomTypeRule FindRoomRule(ProgramBrief program, string roomType)
+        {
+            if (program == null || program.RoomTypes == null || string.IsNullOrWhiteSpace(roomType))
+            {
+                return null;
+            }
+
+            RoomTypeRule exact = program.RoomTypes.FirstOrDefault(rule => rule != null &&
+                string.Equals(rule.Type, roomType, StringComparison.OrdinalIgnoreCase));
+            return exact ?? program.RoomTypes.FirstOrDefault(rule => rule != null && !string.IsNullOrWhiteSpace(rule.Type) &&
+                roomType.IndexOf(rule.Type, StringComparison.OrdinalIgnoreCase) >= 0);
         }
 
         private static double DaylightQuality(LayoutVariant variant, RuleSet rules)
@@ -1420,6 +1939,15 @@ namespace FloorPlanGeneration
             }
 
             return new Polygon2(input.Id, points);
+        }
+
+        private static bool BoundsMatch(Bounds2 stored, Bounds2 measured, double tolerance)
+        {
+            return stored != null && measured != null &&
+                Math.Abs(stored.MinX - measured.MinX) <= tolerance &&
+                Math.Abs(stored.MinY - measured.MinY) <= tolerance &&
+                Math.Abs(stored.MaxX - measured.MaxX) <= tolerance &&
+                Math.Abs(stored.MaxY - measured.MaxY) <= tolerance;
         }
 
         private static double GrossArea(CleanedInput input)
@@ -1495,6 +2023,17 @@ namespace FloorPlanGeneration
         private static bool IsStrict(CleanedInput input)
         {
             return string.Equals(input.Source.GenerationSettings.Strictness, "strict", StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static string ConfiguredRuleSeverity(CleanedInput input)
+        {
+            string strictness = input.Source.GenerationSettings.Strictness ?? "balanced";
+            if (string.Equals(strictness, "strict", StringComparison.OrdinalIgnoreCase))
+            {
+                return "error";
+            }
+
+            return string.Equals(strictness, "relaxed", StringComparison.OrdinalIgnoreCase) ? "info" : "warning";
         }
 
         private static bool HasErrors(IEnumerable<Diagnostic> diagnostics)

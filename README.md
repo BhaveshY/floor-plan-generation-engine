@@ -37,6 +37,14 @@ macOS/Linux:
 
 The app opens at `http://localhost:5127` with sample loading, JSON file import, autosaved drafts, JSON editing, validation, generation, variant review, diagnostics, SVG preview, SVG export, and output export.
 
+Manual geometry edits are stored as a studio overlay, not silently rewritten into the
+immutable engine result. **Run checks** sends the effective edited geometry through the
+same backend validator used for generated candidates. An edited JSON download declares
+the `studio-edited-plan-1.0` schema and reports whether validation is current; derived
+topology and adapter data remain explicitly stale, so production exports stay disabled
+until those artifacts are recomputed. Use **Reset variant** or **Reset all** to discard
+overlays without regenerating the base plan.
+
 If you just want to get an output JSON file without opening the web app, run one of these commands.
 
 Windows PowerShell:
