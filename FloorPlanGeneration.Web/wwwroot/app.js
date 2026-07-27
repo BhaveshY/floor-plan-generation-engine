@@ -51,15 +51,13 @@
   editValidations: {},
   selection: null,
   syncing: false,
-  // Local AI brief parsing (Claude Code / Codex CLI on this machine). Detected
-  // at boot via /api/prompt/status; the heuristic parser always remains the
-  // fallback so the app never depends on it.
-  aiBrief: { available: false, provider: "", providers: [] }
+  // Local AI brief parsing (Codex CLI on this machine). Detected at boot via
+  // /api/prompt/status; the heuristic parser remains the guaranteed fallback.
+  aiBrief: { available: false }
 };
 
 const draftKey = "floor-engine-web-draft-v2";
 const aiAssistKey = "floor-engine-web-ai-assist";
-const aiProviderKey = "floor-engine-web-ai-provider";
 // Bumped whenever the manual-edit math changes shape. Restored drafts carrying
 // edits from an older engine of this editor are discarded rather than replayed:
 // overrides committed under retired math (pre span-absorption, pre explicit
@@ -88,7 +86,6 @@ const els = {
   aiAssistRow: document.getElementById("aiAssistRow"),
   aiAssistToggle: document.getElementById("aiAssistToggle"),
   aiAssistLabel: document.getElementById("aiAssistLabel"),
-  aiProviderSelect: document.getElementById("aiProviderSelect"),
   promptGenerateBtn: document.getElementById("promptGenerateBtn"),
   promptUnderstood: document.getElementById("promptUnderstood"),
   floorWidth: document.getElementById("floorWidth"),
@@ -218,12 +215,6 @@ function bindEvents() {
   if (els.aiAssistToggle) {
     els.aiAssistToggle.addEventListener("change", () => {
       try { localStorage.setItem(aiAssistKey, els.aiAssistToggle.checked ? "on" : "off"); } catch (error) { /* private mode */ }
-    });
-  }
-  if (els.aiProviderSelect) {
-    els.aiProviderSelect.addEventListener("change", () => {
-      try { localStorage.setItem(aiProviderKey, els.aiProviderSelect.value); } catch (error) { /* private mode */ }
-      refreshAiAssistLabel();
     });
   }
   els.formatBtn.addEventListener("click", formatInput);
@@ -454,11 +445,11 @@ function handleSetupInput(event) {
   }
 
   // Prompt-area controls are not live generation inputs. The brief (and the
-  // blur fired by clicking "Generate from prompt"), the AI toggle and the
-  // provider picker must never arm the auto-generate pipeline: a stale run
+  // blur fired by clicking "Generate from prompt") and the AI toggle must
+  // never arm the auto-generate pipeline: a stale run
   // with the old settings would land mid-AI-parse, re-render the old plan and
   // bury the prompt's result. The button is the prompt's only trigger.
-  if (event && (event.target === els.aiAssistToggle || event.target === els.aiProviderSelect)) {
+  if (event && event.target === els.aiAssistToggle) {
     return;
   }
   if (event && els.projectName && event.target === els.projectName) {
@@ -1103,19 +1094,17 @@ function buildSingleDwellingInput(intent) {
 }
 
 // ---------------------------------------------------------------------------
-// AI BRIEF ASSIST — when a local Claude Code (or Codex) CLI is installed, the
-// server can ask it to read the brief properly: typology words, scale hints,
-// and mixes the regex parser cannot infer. Strictly an enhancement: every
-// response is sanitized server-side and the heuristic parser is the fallback.
+// AI BRIEF ASSIST — when a local Codex CLI is installed, the server can ask it
+// to read the brief properly: typology words, scale hints, and mixes the regex
+// parser cannot infer. Every response is sanitized server-side and the
+// heuristic parser remains the fallback.
 // ---------------------------------------------------------------------------
 async function probeAiAssist() {
   try {
     const response = await fetch("/api/prompt/status");
     if (!response.ok) { return; }
     const status = await response.json();
-    state.aiBrief.available = Boolean(status && status.available);
-    state.aiBrief.provider = (status && status.provider) || "";
-    state.aiBrief.providers = Array.isArray(status && status.providers) ? status.providers : [];
+    state.aiBrief.available = Boolean(status && status.available && status.provider === "codex");
   } catch (error) {
     state.aiBrief.available = false;
   }
@@ -1125,18 +1114,6 @@ async function probeAiAssist() {
   let saved = "on";
   try { saved = localStorage.getItem(aiAssistKey) || "on"; } catch (error) { /* private mode */ }
   if (els.aiAssistToggle) { els.aiAssistToggle.checked = saved !== "off"; }
-  // Both subscriptions are first-class: when more than one CLI is installed,
-  // a small picker chooses who reads the brief (persisted per browser).
-  if (els.aiProviderSelect) {
-    const providers = state.aiBrief.providers.length ? state.aiBrief.providers : [state.aiBrief.provider];
-    els.aiProviderSelect.innerHTML = providers
-      .map((p) => `<option value="${escapeHtml(p)}">${escapeHtml(providerDisplayName(p))}</option>`)
-      .join("");
-    let savedProvider = "";
-    try { savedProvider = localStorage.getItem(aiProviderKey) || ""; } catch (error) { /* private mode */ }
-    els.aiProviderSelect.value = providers.includes(savedProvider) ? savedProvider : state.aiBrief.provider;
-    els.aiProviderSelect.hidden = providers.length < 2;
-  }
   refreshAiAssistLabel();
 }
 
@@ -1144,19 +1121,8 @@ function aiAssistEnabled() {
   return state.aiBrief.available && (!els.aiAssistToggle || els.aiAssistToggle.checked);
 }
 
-function selectedAiProvider() {
-  if (els.aiProviderSelect && !els.aiProviderSelect.hidden && els.aiProviderSelect.value) {
-    return els.aiProviderSelect.value;
-  }
-  return state.aiBrief.provider || "claude";
-}
-
-function providerDisplayName(provider) {
-  return provider === "codex" ? "Codex" : "Claude";
-}
-
 function aiProviderLabel() {
-  return providerDisplayName(selectedAiProvider());
+  return "Codex";
 }
 
 function refreshAiAssistLabel() {
@@ -1176,7 +1142,7 @@ async function requestAiIntent(text) {
     const response = await fetch("/api/prompt/parse", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ brief: text, provider: selectedAiProvider() }),
+      body: JSON.stringify({ brief: text }),
       signal: controller.signal
     });
     if (!response.ok) { return null; }

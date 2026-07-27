@@ -60,18 +60,15 @@ Headless generation without the web app: `./scripts/run-sample.ps1` (or `.sh`).
 The suite must be fully green before any commit. **Stop the dev server before
 running tests** — a running server locks `FloorPlanGeneration.Web.dll`.
 
-## Optional: AI brief parsing (Claude and/or Codex)
+## Optional: AI brief parsing (Codex)
 
-If a `claude` (Claude Code) or `codex` (OpenAI Codex) CLI is on PATH — each
-using its own subscription login — the server detects every installed one and
-exposes them via `GET /api/prompt/status` (`{available, provider, providers}`).
-Natural-language briefs are then interpreted by the chosen CLI (10–20 s per
-parse) via `POST /api/prompt/parse` `{brief, provider?}`, with the built-in
-heuristic parser as automatic fallback. When both CLIs are installed the studio
-shows a provider picker next to the "reads the brief" toggle (persisted per
-browser). Env overrides: `FLOORPLAN_AI_PROVIDER` (`claude`/`codex`/`off`
-restricts detection), `FLOORPLAN_AI_MODEL`, `FLOORPLAN_AI_CLI` (full path to
-one CLI). The app is fully functional without any AI CLI installed.
+If an authenticated `codex` CLI is on PATH, the server exposes its availability
+via `GET /api/prompt/status` (`{available, provider, providers}`).
+Natural-language briefs are interpreted by Codex (10–20 s per parse) via
+`POST /api/prompt/parse` `{brief}`, with the built-in heuristic parser as the
+automatic fallback. Env overrides: `FLOORPLAN_AI_PROVIDER` (`codex`/`off`),
+`FLOORPLAN_AI_MODEL`, and `FLOORPLAN_AI_CLI` (full path to the Codex CLI).
+The app is fully functional without Codex installed.
 
 ## Rules that keep changes safe
 

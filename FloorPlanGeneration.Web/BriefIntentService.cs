@@ -13,7 +13,6 @@ namespace FloorPlanGeneration.Web
     public sealed class BriefParseRequest
     {
         public string Brief { get; set; }
-        public string Provider { get; set; }
     }
 
     /// <summary>
@@ -56,7 +55,7 @@ namespace FloorPlanGeneration.Web
 
     /// <summary>
     /// Turns a natural-language brief into a sanitized BriefIntent by shelling
-    /// out to a locally installed AI CLI (Claude Code first, Codex as fallback).
+    /// out to a locally installed Codex CLI.
     /// Local-development helper: the web app stays fully functional without it
     /// because the frontend keeps its built-in heuristic parser.
     /// </summary>
@@ -89,33 +88,30 @@ namespace FloorPlanGeneration.Web
 
         private readonly object _probeLock = new object();
         private bool _probed;
-        private readonly Dictionary<string, string> _cliPaths = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        private string _defaultProvider;
+        private string _codexPath;
 
         public object Status()
         {
             Probe();
+            bool available = !string.IsNullOrWhiteSpace(_codexPath);
             return new
             {
-                available = _cliPaths.Count > 0,
-                provider = _defaultProvider,
-                providers = _cliPaths.Keys.OrderBy(p => p, StringComparer.OrdinalIgnoreCase).ToList()
+                available,
+                provider = available ? "codex" : null,
+                providers = available ? new List<string> { "codex" } : new List<string>()
             };
         }
 
-        public async Task<BriefParseOutcome> ParseAsync(string brief, string requestedProvider, CancellationToken cancellationToken)
+        public async Task<BriefParseOutcome> ParseAsync(
+            string brief,
+            CancellationToken cancellationToken)
         {
             Probe();
-            if (_cliPaths.Count == 0)
+            const string provider = "codex";
+            if (string.IsNullOrWhiteSpace(_codexPath))
             {
                 return new BriefParseOutcome { Ok = false, Provider = null, Error = "cli_unavailable" };
             }
-
-            // The client may ask for a specific installed provider; anything else
-            // (missing, unknown, not installed) falls back to the default.
-            string provider = !string.IsNullOrWhiteSpace(requestedProvider) && _cliPaths.ContainsKey(requestedProvider.Trim())
-                ? requestedProvider.Trim().ToLowerInvariant()
-                : _defaultProvider;
 
             string trimmed = (brief ?? string.Empty).Trim();
             if (trimmed.Length == 0)
@@ -131,7 +127,7 @@ namespace FloorPlanGeneration.Web
             await Gate.WaitAsync(cancellationToken);
             try
             {
-                string rawText = await RunCliAsync(BuildPrompt(trimmed), provider, cancellationToken);
+                string rawText = await RunCliAsync(BuildPrompt(trimmed), cancellationToken);
                 if (rawText == null)
                 {
                     return new BriefParseOutcome { Ok = false, Provider = provider, Error = "cli_failed" };
@@ -184,123 +180,12 @@ namespace FloorPlanGeneration.Web
                 string overridePath = Environment.GetEnvironmentVariable("FLOORPLAN_AI_CLI");
                 if (!string.IsNullOrWhiteSpace(overridePath) && File.Exists(overridePath))
                 {
-                    string name = Path.GetFileNameWithoutExtension(overridePath).ToLowerInvariant();
-                    string overrideProvider = name.Contains("codex") ? "codex" : "claude";
-                    _cliPaths[overrideProvider] = overridePath;
-                    _defaultProvider = overrideProvider;
+                    _codexPath = overridePath;
                     return;
                 }
 
-                // Both subscriptions are first-class: every installed CLI is offered
-                // and the UI lets the user pick. FLOORPLAN_AI_PROVIDER narrows to one.
-                if (mode != "codex")
-                {
-                    string claude = FindClaudeCli();
-                    if (claude != null)
-                    {
-                        _cliPaths["claude"] = claude;
-                    }
-                }
-
-                if (mode != "claude")
-                {
-                    string codex = FindCodexCli();
-                    if (codex != null)
-                    {
-                        _cliPaths["codex"] = codex;
-                    }
-                }
-
-                _defaultProvider = _cliPaths.ContainsKey("claude") ? "claude" : (_cliPaths.Count > 0 ? "codex" : null);
+                _codexPath = FindCodexCli();
             }
-        }
-
-        /// <summary>
-        /// The Claude Code and Codex CLIs install into versioned, per-user
-        /// directories (e.g. %APPDATA%\Claude\claude-code\2.1.187\claude.exe) that
-        /// are not on PATH — the harness launches them by absolute path. Given the
-        /// install base this returns the executable from the highest installed
-        /// version directory, so the brief parser finds an existing subscription
-        /// without any PATH setup. Versioned directories are compared numerically
-        /// (2.10.0 beats 2.1.187); a non-semver directory is only chosen when no
-        /// versioned one qualifies. Returns null when the base is missing or no
-        /// version directory actually contains the executable.
-        /// </summary>
-        public static string PickLatestVersionedCli(string baseDirectory, string executableName)
-        {
-            if (string.IsNullOrWhiteSpace(baseDirectory) || string.IsNullOrWhiteSpace(executableName))
-            {
-                return null;
-            }
-
-            if (!Directory.Exists(baseDirectory))
-            {
-                return null;
-            }
-
-            string best = null;
-            Version bestVersion = null;
-            string bestName = null;
-            try
-            {
-                foreach (string directory in Directory.EnumerateDirectories(baseDirectory))
-                {
-                    string candidate = Path.Combine(directory, executableName);
-                    if (!File.Exists(candidate))
-                    {
-                        continue;
-                    }
-
-                    string name = Path.GetFileName(directory);
-                    if (Version.TryParse(name, out Version version))
-                    {
-                        if (bestVersion == null || version > bestVersion)
-                        {
-                            bestVersion = version;
-                            best = candidate;
-                            bestName = name;
-                        }
-                    }
-                    else if (bestVersion == null && (bestName == null || string.CompareOrdinal(name, bestName) > 0))
-                    {
-                        best = candidate;
-                        bestName = name;
-                    }
-                }
-            }
-            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
-            {
-                // EnumerateDirectories is lazy and can throw mid-iteration on an
-                // unreadable or concurrently-removed install dir (DirectoryNotFound
-                // derives from IOException). Disable AI discovery and fall back to
-                // the heuristic parser rather than 500-ing /api/prompt/status.
-                return best;
-            }
-
-            return best;
-        }
-
-        /// <summary>
-        /// Resolves the Claude Code CLI: PATH first, then the canonical per-user
-        /// install location on Windows so an installed subscription is found even
-        /// when the versioned directory is not on PATH.
-        /// </summary>
-        private static string FindClaudeCli()
-        {
-            string onPath = FindOnPath("claude");
-            if (onPath != null)
-            {
-                return onPath;
-            }
-
-            if (!OperatingSystem.IsWindows())
-            {
-                return null;
-            }
-
-            string appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
-            string baseDir = Path.Combine(appData, "Claude", "claude-code");
-            return PickLatestVersionedCli(baseDir, "claude.exe");
         }
 
         /// <summary>
@@ -346,7 +231,7 @@ namespace FloorPlanGeneration.Web
             return null;
         }
 
-        private async Task<string> RunCliAsync(string prompt, string provider, CancellationToken cancellationToken)
+        private async Task<string> RunCliAsync(string prompt, CancellationToken cancellationToken)
         {
             // The CLI runs in an empty temp directory with agent tools disabled:
             // the parse is a pure text transform and must never touch this machine.
@@ -355,7 +240,7 @@ namespace FloorPlanGeneration.Web
 
             ProcessStartInfo info = new ProcessStartInfo
             {
-                FileName = _cliPaths[provider],
+                FileName = _codexPath,
                 UseShellExecute = false,
                 RedirectStandardInput = true,
                 RedirectStandardOutput = true,
@@ -367,38 +252,24 @@ namespace FloorPlanGeneration.Web
             };
 
             string model = Environment.GetEnvironmentVariable("FLOORPLAN_AI_MODEL");
-            string lastMessagePath = null;
-            if (provider == "claude")
+            // codex exec writes its final message to a file (-o): far more
+            // robust than scraping the answer out of its progress log.
+            string lastMessagePath = Path.Combine(
+                scratch,
+                "codex-last-" + Guid.NewGuid().ToString("N") + ".txt");
+            info.ArgumentList.Add("exec");
+            info.ArgumentList.Add("--sandbox");
+            info.ArgumentList.Add("read-only");
+            info.ArgumentList.Add("--skip-git-repo-check");
+            info.ArgumentList.Add("--output-last-message");
+            info.ArgumentList.Add(lastMessagePath);
+            if (!string.IsNullOrWhiteSpace(model))
             {
-                info.ArgumentList.Add("-p");
-                info.ArgumentList.Add("--output-format");
-                info.ArgumentList.Add("json");
                 info.ArgumentList.Add("--model");
-                info.ArgumentList.Add(string.IsNullOrWhiteSpace(model) ? "haiku" : model.Trim());
-                info.ArgumentList.Add("--max-turns");
-                info.ArgumentList.Add("2");
-                info.ArgumentList.Add("--disallowed-tools");
-                info.ArgumentList.Add("Bash,Read,Write,Edit,Glob,Grep,WebFetch,WebSearch,Task,Agent,NotebookEdit,TodoWrite");
+                info.ArgumentList.Add(model.Trim());
             }
-            else
-            {
-                // codex exec writes its final message to a file (-o): far more
-                // robust than scraping the answer out of its progress log.
-                lastMessagePath = Path.Combine(scratch, "codex-last-" + Guid.NewGuid().ToString("N") + ".txt");
-                info.ArgumentList.Add("exec");
-                info.ArgumentList.Add("--sandbox");
-                info.ArgumentList.Add("read-only");
-                info.ArgumentList.Add("--skip-git-repo-check");
-                info.ArgumentList.Add("--output-last-message");
-                info.ArgumentList.Add(lastMessagePath);
-                if (!string.IsNullOrWhiteSpace(model))
-                {
-                    info.ArgumentList.Add("--model");
-                    info.ArgumentList.Add(model.Trim());
-                }
 
-                info.ArgumentList.Add("-");
-            }
+            info.ArgumentList.Add("-");
 
             using Process process = new Process { StartInfo = info };
             using CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -429,12 +300,12 @@ namespace FloorPlanGeneration.Web
                 string stderr = await stderrTask;
                 if (process.ExitCode != 0)
                 {
-                    LogDiagnostic("Brief CLI '" + provider + "' exited with code " + process.ExitCode
+                    LogDiagnostic("Brief CLI 'codex' exited with code " + process.ExitCode
                         + ". stderr: " + Truncate(stderr, 1024));
                     return null;
                 }
 
-                if (lastMessagePath != null && File.Exists(lastMessagePath))
+                if (File.Exists(lastMessagePath))
                 {
                     string lastMessage = await File.ReadAllTextAsync(lastMessagePath, cancellationToken);
                     TryDelete(lastMessagePath);
@@ -444,29 +315,21 @@ namespace FloorPlanGeneration.Web
                     }
                 }
 
-                return string.IsNullOrWhiteSpace(stdout) ? null : UnwrapCliEnvelope(stdout);
+                return string.IsNullOrWhiteSpace(stdout) ? null : stdout;
             }
             catch (IOException ex)
             {
                 // A dying CLI can break the stdin pipe mid-write; that is a
                 // failed parse, not a server fault.
-                LogDiagnostic("Brief CLI '" + provider + "' pipe failed: " + ex.Message);
+                LogDiagnostic("Brief CLI 'codex' pipe failed: " + ex.Message);
                 TryKill(process);
-                if (lastMessagePath != null)
-                {
-                    TryDelete(lastMessagePath);
-                }
-
+                TryDelete(lastMessagePath);
                 return null;
             }
             catch (OperationCanceledException)
             {
                 TryKill(process);
-                if (lastMessagePath != null)
-                {
-                    TryDelete(lastMessagePath);
-                }
-
+                TryDelete(lastMessagePath);
                 throw;
             }
         }
@@ -518,29 +381,6 @@ namespace FloorPlanGeneration.Web
             catch (Exception ex) when (ex is InvalidOperationException || ex is System.ComponentModel.Win32Exception)
             {
             }
-        }
-
-        /// <summary>
-        /// claude -p --output-format json wraps the answer in a result envelope;
-        /// codex prints the answer among log lines. Both reduce to "find the text".
-        /// </summary>
-        private static string UnwrapCliEnvelope(string stdout)
-        {
-            try
-            {
-                using JsonDocument document = JsonDocument.Parse(stdout);
-                if (document.RootElement.ValueKind == JsonValueKind.Object &&
-                    document.RootElement.TryGetProperty("result", out JsonElement result) &&
-                    result.ValueKind == JsonValueKind.String)
-                {
-                    return result.GetString();
-                }
-            }
-            catch (JsonException)
-            {
-            }
-
-            return stdout;
         }
 
         /// <summary>

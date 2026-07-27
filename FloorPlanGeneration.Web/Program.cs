@@ -150,7 +150,7 @@ app.MapGet("/api/manifest", () => Results.Json(new
         {
             method = "GET",
             path = "/api/prompt/status",
-            result = "Whether a local AI CLI (claude/codex) is available for brief parsing."
+            result = "Whether a local Codex CLI is available for brief parsing."
         },
         new
         {
@@ -286,7 +286,9 @@ app.MapPost("/api/prompt/parse", async (HttpRequest httpRequest) =>
         });
     }
 
-    BriefParseOutcome outcome = await briefIntentService.ParseAsync(request.Brief, request.Provider, httpRequest.HttpContext.RequestAborted);
+    BriefParseOutcome outcome = await briefIntentService.ParseAsync(
+        request.Brief,
+        httpRequest.HttpContext.RequestAborted);
     return Results.Json(outcome);
 });
 

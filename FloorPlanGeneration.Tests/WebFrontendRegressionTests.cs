@@ -1547,7 +1547,7 @@ namespace FloorPlanGeneration.Tests
         }
 
         [Fact]
-        public void AiBriefAssistBridgesLocalClaudeCliWithHeuristicFallback()
+        public void AiBriefAssistBridgesLocalCodexCliWithHeuristicFallback()
         {
             string app = ReadWebFile("app.js");
             string index = ReadWebFile("index.html");
@@ -1565,9 +1565,11 @@ namespace FloorPlanGeneration.Tests
             Assert.Contains("const aiIntent = await requestAiIntent(text)", generateFromPrompt, StringComparison.Ordinal);
             Assert.Contains("intent = mergeAiIntent(intent, aiIntent)", generateFromPrompt, StringComparison.Ordinal);
 
-            // The CLI is a pure text transform: no agent tools, empty scratch cwd,
-            // hard timeout, and the brief is data the model must not obey.
-            Assert.Contains("--disallowed-tools", service, StringComparison.Ordinal);
+            // The CLI is a pure text transform in a read-only sandbox and empty
+            // scratch cwd, with a hard timeout and an untrusted-data prompt.
+            Assert.Contains("--sandbox", service, StringComparison.Ordinal);
+            Assert.Contains("read-only", service, StringComparison.Ordinal);
+            Assert.Contains("--output-last-message", service, StringComparison.Ordinal);
             Assert.Contains("floorplan-brief-parse", service, StringComparison.Ordinal);
             Assert.Contains("private const int CliTimeoutMilliseconds = 20000", service, StringComparison.Ordinal);
             Assert.Contains("window.setTimeout(() => controller.abort(), 25000)", app, StringComparison.Ordinal);
@@ -1598,15 +1600,19 @@ namespace FloorPlanGeneration.Tests
             Assert.Contains("Brief interpreted by", app, StringComparison.Ordinal);
             Assert.Contains("used the built-in parser", app, StringComparison.Ordinal);
 
-            // Claude and Codex subscriptions are both first-class: the server
-            // detects every installed CLI, the client may request one per parse,
-            // and the picker never arms the stale auto-generate pipeline.
-            Assert.Contains("public string Provider { get; set; }", service, StringComparison.Ordinal);
-            Assert.Contains("--output-last-message", service, StringComparison.Ordinal);
-            Assert.Contains("providers = _cliPaths.Keys", service, StringComparison.Ordinal);
-            Assert.Contains("id=\"aiProviderSelect\"", index, StringComparison.Ordinal);
-            Assert.Contains("provider: selectedAiProvider()", app, StringComparison.Ordinal);
-            Assert.Contains("event.target === els.aiProviderSelect", SliceFunction(app, "handleSetupInput"), StringComparison.Ordinal);
+            // The integration is deliberately Codex-only: no dead provider picker,
+            // Claude discovery or provider dispatch survives in the product path.
+            Assert.Contains("provider = available ? \"codex\" : null", service, StringComparison.Ordinal);
+            Assert.Contains("Codex reads the brief", index, StringComparison.Ordinal);
+            Assert.Contains("body: JSON.stringify({ brief: text })", app, StringComparison.Ordinal);
+            Assert.DoesNotContain("request.Provider", program, StringComparison.Ordinal);
+            Assert.DoesNotContain("FindClaudeCli", service, StringComparison.Ordinal);
+            Assert.DoesNotContain("aiProviderSelect", index, StringComparison.Ordinal);
+            Assert.DoesNotContain("selectedAiProvider", app, StringComparison.Ordinal);
+            Assert.DoesNotContain(
+                "event.target === els.aiProviderSelect",
+                SliceFunction(app, "handleSetupInput"),
+                StringComparison.Ordinal);
         }
 
         [Fact]
