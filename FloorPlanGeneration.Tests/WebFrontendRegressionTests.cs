@@ -410,7 +410,7 @@ namespace FloorPlanGeneration.Tests
             string renderExportSummary = SliceFunction(app, "renderExportSummary");
 
             Assert.Contains("JSON.stringify(buildPlanArtifact(visualOutput)", renderAll, StringComparison.Ordinal);
-            Assert.Contains("status: \"failed\"", applyGeometryOverrides, StringComparison.Ordinal);
+            Assert.Contains("status: forValidation ? variant.status : \"failed\"", applyGeometryOverrides, StringComparison.Ordinal);
             Assert.Contains("state.editValidations", applyGeometryOverrides, StringComparison.Ordinal);
             Assert.Contains("manual_edit_requires_validation", applyGeometryOverrides, StringComparison.Ordinal);
             Assert.Contains("passed: false", applyGeometryOverrides, StringComparison.Ordinal);
@@ -720,7 +720,7 @@ namespace FloorPlanGeneration.Tests
         }
 
         [Fact]
-        public void JsonAndFormatEditsUseResponsePreservingInputPath()
+        public void ApplyingJsonPreservesPreviewWhileFormattingDoesNotApplyIt()
         {
             string app = ReadWebFile("app.js");
             string setInput = SliceFunction(app, "setInput");
@@ -733,7 +733,9 @@ namespace FloorPlanGeneration.Tests
             Assert.Contains("state.selection = null", setInput, StringComparison.Ordinal);
             Assert.Contains("state.editReadout = state.editMode ? editSummary(state.input) : \"\"", setInput, StringComparison.Ordinal);
             Assert.Contains("setInput(parsed, { preserveResponse: true })", applyJson, StringComparison.Ordinal);
-            Assert.Contains("setInput(parsed, { preserveResponse: true })", formatInput, StringComparison.Ordinal);
+            Assert.DoesNotContain("renderError", applyJson, StringComparison.Ordinal);
+            Assert.Contains("els.inputEditor.value = JSON.stringify(parsed, null, 2)", formatInput, StringComparison.Ordinal);
+            Assert.DoesNotContain("setInput", formatInput, StringComparison.Ordinal);
         }
 
         [Fact]
@@ -892,9 +894,15 @@ namespace FloorPlanGeneration.Tests
         {
             string app = ReadWebFile("app.js");
             string setInput = SliceFunction(app, "setInput");
+            string bindEvents = SliceFunction(app, "bindEvents");
             string markInputDirty = SliceFunction(app, "markInputDirty");
             string runEngine = SliceFunction(app, "runEngine");
+            string validateEffectiveVariant = SliceFunction(app, "validateEffectiveVariant");
+            string finishEngineRun = SliceFunction(app, "finishEngineRun");
+            string applyGeometryOverrides = SliceFunction(app, "applyGeometryOverrides");
             string setBusy = SliceFunction(app, "setBusy");
+            string nudgeSelection = SliceFunction(app, "nudgeSelection");
+            string updateCanvasUi = SliceFunction(app, "updateCanvasUi");
             string updateExportActions = SliceFunction(app, "updateExportActions");
             string handlePlanPointerMove = SliceFunction(app, "handlePlanPointerMove");
             string finishPlanPointerEdit = SliceFunction(app, "finishPlanPointerEdit");
@@ -904,6 +912,7 @@ namespace FloorPlanGeneration.Tests
             Assert.Contains("pendingRunMode: \"\"", app, StringComparison.Ordinal);
             Assert.Contains("state.inputRevision += 1", setInput, StringComparison.Ordinal);
             Assert.Contains("state.runSerial += 1", setInput, StringComparison.Ordinal);
+            Assert.Contains("cancelPlanPointerEdit()", setInput, StringComparison.Ordinal);
             Assert.Contains("state.inputRevision += 1", markInputDirty, StringComparison.Ordinal);
             Assert.Contains("state.runSerial += 1", markInputDirty, StringComparison.Ordinal);
             Assert.Contains("if (state.busy)", markInputDirty, StringComparison.Ordinal);
@@ -914,18 +923,34 @@ namespace FloorPlanGeneration.Tests
             Assert.Contains("markInputDirty(\"Regenerating edited plan\", 120)", finishPlanPointerEdit, StringComparison.Ordinal);
             Assert.Contains("if (state.busy)", runEngine, StringComparison.Ordinal);
             Assert.Contains("state.pendingRunMode === \"generate\" || !validateOnly", runEngine, StringComparison.Ordinal);
+            Assert.Contains("cancelPlanPointerEdit()", runEngine, StringComparison.Ordinal);
+            Assert.Contains("commitFormEditTransaction()", runEngine, StringComparison.Ordinal);
+            Assert.DoesNotContain("syncInputFromForm()", runEngine, StringComparison.Ordinal);
+            Assert.Contains("syncFormFromInput(state.input)", runEngine, StringComparison.Ordinal);
             Assert.Contains("const requestInputRevision = state.inputRevision", runEngine, StringComparison.Ordinal);
             Assert.Contains("state.busyRunId = runId", runEngine, StringComparison.Ordinal);
             Assert.Contains("runId !== state.runSerial || requestInputRevision !== state.inputRevision", runEngine, StringComparison.Ordinal);
             Assert.Contains("state.previewStale = Boolean(state.lastPreviewResponse)", runEngine, StringComparison.Ordinal);
             Assert.Contains("state.pendingRunMode = state.pendingRunMode || \"generate\"", runEngine, StringComparison.Ordinal);
-            Assert.Contains("state.busyRunId === runId", runEngine, StringComparison.Ordinal);
-            Assert.Contains("if (!state.busy && state.pendingRunMode)", runEngine, StringComparison.Ordinal);
-            Assert.Contains("const nextMode = state.pendingRunMode", runEngine, StringComparison.Ordinal);
-            Assert.Contains("state.pendingRunMode = \"\"", runEngine, StringComparison.Ordinal);
-            Assert.Contains("runEngine(nextMode === \"validate\")", runEngine, StringComparison.Ordinal);
+            Assert.Contains("finishEngineRun(runId)", runEngine, StringComparison.Ordinal);
+            Assert.Contains("finishEngineRun(runId)", validateEffectiveVariant, StringComparison.Ordinal);
+            Assert.Contains("const requestEditSignature = geometryEditSignature(rawVariant.variantId)", validateEffectiveVariant, StringComparison.Ordinal);
+            Assert.Contains("requestEditSignature !== geometryEditSignature(rawVariant.variantId)", validateEffectiveVariant, StringComparison.Ordinal);
+            Assert.Contains("signature: requestEditSignature", validateEffectiveVariant, StringComparison.Ordinal);
+            Assert.Contains("maxX: bounds.maxX", applyGeometryOverrides, StringComparison.Ordinal);
+            Assert.Contains("maxY: bounds.maxY", applyGeometryOverrides, StringComparison.Ordinal);
+            Assert.Contains("const roomsById = new Map", applyGeometryOverrides, StringComparison.Ordinal);
+            Assert.Contains("roomsById.get(String(room.id", applyGeometryOverrides, StringComparison.Ordinal);
+            Assert.Contains("status: forValidation ? variant.status : \"failed\"", applyGeometryOverrides, StringComparison.Ordinal);
+            Assert.Contains("state.busyRunId === runId", finishEngineRun, StringComparison.Ordinal);
+            Assert.Contains("if (!state.busy && state.pendingRunMode)", finishEngineRun, StringComparison.Ordinal);
+            Assert.Contains("runEngine(nextMode === \"validate\")", finishEngineRun, StringComparison.Ordinal);
+            Assert.Contains("state.busy || state.previewStale || state.inputDirty", nudgeSelection, StringComparison.Ordinal);
+            Assert.Contains("cancelPlanPointerEdit();\n    state.selectedVariantId", bindEvents, StringComparison.Ordinal);
             Assert.Contains("state.busy = busy", setBusy, StringComparison.Ordinal);
-            Assert.Contains("els.setupGenerateBtn", setBusy, StringComparison.Ordinal);
+            Assert.Contains("updateCanvasUi", setBusy, StringComparison.Ordinal);
+            Assert.Contains("state.busy || state.undoStack.length === 0", updateCanvasUi, StringComparison.Ordinal);
+            Assert.DoesNotContain("els.setupGenerateBtn", app, StringComparison.Ordinal);
             Assert.Contains("updateExportActions", setBusy, StringComparison.Ordinal);
             Assert.Contains("const exportReady = Boolean(output && !state.inputDirty && !state.busy)", updateExportActions, StringComparison.Ordinal);
             Assert.Contains("copy-hypergraph", updateExportActions, StringComparison.Ordinal);
@@ -958,13 +983,10 @@ namespace FloorPlanGeneration.Tests
             Assert.Contains("Design Brief", index, StringComparison.Ordinal);
             Assert.Contains("class=\"brief-prompt\"", index, StringComparison.Ordinal);
             Assert.Contains("class=\"template-strip\"", index, StringComparison.Ordinal);
-            Assert.Contains("await runEngine(false)", bindEvents, StringComparison.Ordinal);
+            Assert.Contains("els.loadSampleBtn.addEventListener(\"click\", () => loadSelectedSample(true))", bindEvents, StringComparison.Ordinal);
+            Assert.DoesNotContain("els.sampleSelect.addEventListener(\"change\"", bindEvents, StringComparison.Ordinal);
             Assert.Contains("renderSetupGuide(visualOutput)", renderAll, StringComparison.Ordinal);
-            // The sticky duplicate generate button was retired (the header
-            // Generate and the prompt button are the two honest actions); the
-            // render path must tolerate its absence — an unguarded reference
-            // here once killed renderAll and aborted boot.
-            Assert.Contains("if (els.setupGenerateBtn)", renderSetupGuide, StringComparison.Ordinal);
+            Assert.DoesNotContain("setupGenerateBtn", app, StringComparison.Ordinal);
             Assert.Contains("buildSetupReview(output)", renderSetupGuide, StringComparison.Ordinal);
             Assert.Contains("Readiness", buildSetupReview, StringComparison.Ordinal);
             Assert.Contains("const dwellingDocument = isDwellingInput(input)", buildSetupReview, StringComparison.Ordinal);
@@ -975,6 +997,39 @@ namespace FloorPlanGeneration.Tests
             Assert.Contains(".brief-prompt", styles, StringComparison.Ordinal);
             Assert.Contains(".template-strip", styles, StringComparison.Ordinal);
             Assert.Contains(".setup-review-card", styles, StringComparison.Ordinal);
+        }
+
+        [Fact]
+        public void DraftPersistenceUsesOnlyAppliedJsonInput()
+        {
+            string app = ReadWebFile("app.js");
+            string bindEvents = SliceFunction(app, "bindEvents");
+            string saveDraft = SliceFunction(app, "saveDraft");
+            string formatInput = SliceFunction(app, "formatInput");
+
+            Assert.Contains("inputJson: JSON.stringify(state.input || {})", saveDraft, StringComparison.Ordinal);
+            Assert.DoesNotContain("els.inputEditor.addEventListener(\"input\", saveDraft)", bindEvents, StringComparison.Ordinal);
+            Assert.DoesNotContain("inputJson: els.inputEditor.value", saveDraft, StringComparison.Ordinal);
+            Assert.Contains("els.inputEditor.value = JSON.stringify(parsed, null, 2)", formatInput, StringComparison.Ordinal);
+            Assert.DoesNotContain("setInput", formatInput, StringComparison.Ordinal);
+            Assert.DoesNotContain("markInputDirty", formatInput, StringComparison.Ordinal);
+            Assert.DoesNotContain("renderError", formatInput, StringComparison.Ordinal);
+        }
+
+        [Fact]
+        public void ReviewDiagnosticsDoNotDoubleCountMirroredValidationChecks()
+        {
+            string app = ReadWebFile("app.js");
+            string collectDiagnostics = SliceFunction(app, "collectDiagnostics");
+            string selectedElementDetails = SliceFunction(app, "selectedElementDetails");
+
+            Assert.Contains("const seen = new Set()", collectDiagnostics, StringComparison.Ordinal);
+            Assert.Contains("replace(/^validation\\./i, \"\")", collectDiagnostics, StringComparison.Ordinal);
+            Assert.Contains("diagnostic.message || diagnostic.reason", collectDiagnostics, StringComparison.Ordinal);
+            Assert.Contains("diagnostic.sourceId ||", collectDiagnostics, StringComparison.Ordinal);
+            Assert.Contains("if (seen.has(key)) { return false; }", collectDiagnostics, StringComparison.Ordinal);
+            Assert.Contains("diagnosticsForElement(output, [room.id, room.externalId])", selectedElementDetails, StringComparison.Ordinal);
+            Assert.DoesNotContain("[room.id, room.unitId, room.externalId]", selectedElementDetails, StringComparison.Ordinal);
         }
 
         [Fact]
@@ -1708,9 +1763,10 @@ namespace FloorPlanGeneration.Tests
             Assert.DoesNotContain("boundaryMinOverlap", boundaryEdges, StringComparison.Ordinal);
             Assert.DoesNotContain("boundaryMinOverlap", beginWallDrag, StringComparison.Ordinal);
 
-            // Regression: removing the sticky generate button without guarding its
-            // render reference killed renderAll and aborted boot entirely.
-            Assert.Contains("if (els.setupGenerateBtn)", setupGuide, StringComparison.Ordinal);
+            // The retired sticky generate button has no residual null checks or
+            // event path; the remaining guide renders only the review card.
+            Assert.Contains("els.setupReview.innerHTML = buildSetupReview(output)", setupGuide, StringComparison.Ordinal);
+            Assert.DoesNotContain("setupGenerateBtn", app, StringComparison.Ordinal);
             Assert.DoesNotContain("id=\"setupGenerateBtn\"", index, StringComparison.Ordinal);
             Assert.DoesNotContain("data-nav=\"rhino\"", index, StringComparison.Ordinal);
 

@@ -84,7 +84,6 @@ const els = {
   setupForm: document.getElementById("setupForm"),
   setupSubtitle: document.getElementById("setupSubtitle"),
   setupReview: document.getElementById("setupReview"),
-  setupGenerateBtn: document.getElementById("setupGenerateBtn"),
   projectName: document.getElementById("projectName"),
   aiAssistRow: document.getElementById("aiAssistRow"),
   aiAssistToggle: document.getElementById("aiAssistToggle"),
@@ -205,8 +204,6 @@ async function init() {
 
 function bindEvents() {
   els.loadSampleBtn.addEventListener("click", () => loadSelectedSample(true));
-  // Picking a template should immediately show its plan, like clicking Load.
-  els.sampleSelect.addEventListener("change", () => loadSelectedSample(true));
   els.validateBtn.addEventListener("click", () => runEngine(true));
   els.generateBtn.addEventListener("click", () => runEngine(false));
   els.openInputBtn.addEventListener("click", () => els.inputFile.click());
@@ -215,12 +212,6 @@ function bindEvents() {
   els.setupForm.addEventListener("input", handleSetupInput);
   els.setupForm.addEventListener("change", handleSetupInput);
   els.setupForm.addEventListener("click", handleStepperClick);
-  if (els.setupGenerateBtn) {
-    els.setupGenerateBtn.addEventListener("click", async () => {
-      await runEngine(false);
-      navigateToHash("#plan");
-    });
-  }
   if (els.promptGenerateBtn) {
     els.promptGenerateBtn.addEventListener("click", () => generateFromPrompt());
   }
@@ -235,7 +226,6 @@ function bindEvents() {
       refreshAiAssistLabel();
     });
   }
-  els.inputEditor.addEventListener("input", saveDraft);
   els.formatBtn.addEventListener("click", formatInput);
   els.downloadInputBtn.addEventListener("click", () => downloadText("floor-plan-input.json", els.inputEditor.value));
   els.saveSvgBtn.addEventListener("click", saveSvg);
@@ -293,6 +283,7 @@ function bindEvents() {
   els.selectionInspector.addEventListener("click", handleInspectorAction);
   els.roomScheduleList.addEventListener("click", handleRoomScheduleClick);
   els.variantSelect.addEventListener("change", () => {
+    cancelPlanPointerEdit();
     state.selectedVariantId = els.variantSelect.value;
     state.zoom = 1;
     state.panX = 0;
@@ -408,7 +399,10 @@ function restoreDraft() {
 function saveDraft() {
   try {
     localStorage.setItem(draftKey, JSON.stringify({
-      inputJson: els.inputEditor.value,
+      // Only applied input is authoritative. Saving the live editor buffer here
+      // meant one half-typed JSON token could erase an otherwise valid draft on
+      // the next reload.
+      inputJson: JSON.stringify(state.input || {}),
       sampleName: els.sampleSelect.value,
       brief: state.brief,
       // Manual room/wall edits ride along: variant ids are deterministic for a
@@ -424,6 +418,7 @@ function saveDraft() {
 }
 
 function setInput(input, options = {}) {
+  cancelPlanPointerEdit();
   cancelFormEditTransaction();
   state.input = ensureInputShape(clone(input));
   state.brief = (state.input.project && state.input.project.name) || "";
@@ -1474,8 +1469,7 @@ function applyJsonFromEditor() {
     markInputDirty("Updating plan from JSON", 150);
     renderAll();
   } catch (error) {
-    setStatus("Input JSON is invalid");
-    renderError("invalid_json", error.message);
+    setStatus(`Input JSON is invalid · ${error.message}`);
   }
 }
 
@@ -1525,9 +1519,16 @@ async function runEngine(validateOnly) {
     return;
   }
 
+  // A button-triggered run can land while a pointer is still captured or a
+  // form transaction is waiting to coalesce. Resolve both before taking the
+  // request snapshot so the server never checks half-dragged geometry.
+  cancelPlanPointerEdit();
+  commitFormEditTransaction();
   clearAutoGenerate();
   try {
-    syncInputFromForm();
+    // Form events already apply their values to state.input. Re-reading the
+    // form here silently clamped loaded samples and applied JSON (for example,
+    // turning the documented 4 m infeasible sample into an 8 m feasible one).
     syncFormFromInput(state.input);
     setEditorFromInput(state.input);
     saveDraft();
@@ -1608,14 +1609,7 @@ async function runEngine(validateOnly) {
       setStatus("Request failed");
     }
   } finally {
-    if (state.busyRunId === runId) {
-      setBusy(false);
-    }
-    if (!state.busy && state.pendingRunMode) {
-      const nextMode = state.pendingRunMode;
-      state.pendingRunMode = "";
-      runEngine(nextMode === "validate");
-    }
+    finishEngineRun(runId);
   }
 }
 
@@ -1624,6 +1618,7 @@ async function validateEffectiveVariant(rawVariant) {
   state.busyRunId = runId;
   setBusy(true, "Validating edited plan");
   try {
+    const requestEditSignature = geometryEditSignature(rawVariant.variantId);
     const effectiveVariant = applyGeometryOverrides(rawVariant, true);
     const validationVariant = clone(effectiveVariant);
     delete validationVariant.topology;
@@ -1632,7 +1627,8 @@ async function validateEffectiveVariant(rawVariant) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ input: clone(state.input), variant: validationVariant })
     });
-    if (runId !== state.runSerial) {
+    if (runId !== state.runSerial
+      || requestEditSignature !== geometryEditSignature(rawVariant.variantId)) {
       return;
     }
     const validated = response.output && Array.isArray(response.output.variants)
@@ -1642,7 +1638,7 @@ async function validateEffectiveVariant(rawVariant) {
       throw new Error("The server returned no validated variant.");
     }
     state.editValidations[rawVariant.variantId] = {
-      signature: geometryEditSignature(rawVariant.variantId),
+      signature: requestEditSignature,
       validation: clone(validated.validation),
       metrics: clone(validated.metrics),
       status: validated.status
@@ -1656,9 +1652,18 @@ async function validateEffectiveVariant(rawVariant) {
     setStatus(`Edited plan validation failed · ${error.message}`);
     renderAll();
   } finally {
-    if (state.busyRunId === runId) {
-      setBusy(false);
-    }
+    finishEngineRun(runId);
+  }
+}
+
+function finishEngineRun(runId) {
+  if (state.busyRunId === runId) {
+    setBusy(false);
+  }
+  if (!state.busy && state.pendingRunMode) {
+    const nextMode = state.pendingRunMode;
+    state.pendingRunMode = "";
+    runEngine(nextMode === "validate");
   }
 }
 
@@ -1866,9 +1871,6 @@ function updateExportActions(output) {
 // retired — it only re-highlighted buttons without changing the panel). This
 // keeps the primary action state and the Run Review card current.
 function renderSetupGuide(output) {
-  if (els.setupGenerateBtn) {
-    els.setupGenerateBtn.disabled = state.busy;
-  }
   els.setupReview.innerHTML = buildSetupReview(output);
 }
 
@@ -4762,6 +4764,10 @@ function handleCanvasAction(action) {
 }
 
 function resetVariantEdits() {
+  if (state.busy) {
+    setStatus("Finish the active check first");
+    return;
+  }
   const variantId = state.selectedVariantId;
   if (!variantId || !hasGeometryOverridesFor(variantId)) {
     setStatus("Selected variant has no manual edits");
@@ -4776,6 +4782,10 @@ function resetVariantEdits() {
 }
 
 function resetAllEdits() {
+  if (state.busy) {
+    setStatus("Finish the active check first");
+    return;
+  }
   if (!hasGeometryOverrides()) {
     setStatus("There are no manual plan edits to reset");
     return;
@@ -5197,6 +5207,10 @@ function handleEditorKeyDown(event) {
 }
 
 function nudgeSelection(direction, step, recordUndo) {
+  if (state.busy || state.previewStale || state.inputDirty) {
+    setStatus(state.busy ? "Finish the active check first" : "Generate a current plan before editing");
+    return;
+  }
   // Arrow nudges run through the same boundary engine as pointer drags: the
   // nudged element pushes and pulls its wall planes, neighbours follow, and
   // nothing can overlap or tear.
@@ -5331,6 +5345,10 @@ function pushUndoSnapshot(snapshot) {
 }
 
 function undoEdit() {
+  if (state.busy) {
+    setStatus("Finish the active check first");
+    return;
+  }
   commitFormEditTransaction();
   if (!state.undoStack.length) {
     setStatus("Nothing to undo");
@@ -5341,6 +5359,10 @@ function undoEdit() {
 }
 
 function redoEdit() {
+  if (state.busy) {
+    setStatus("Finish the active check first");
+    return;
+  }
   commitFormEditTransaction();
   if (!state.redoStack.length) {
     setStatus("Nothing to redo");
@@ -5440,10 +5462,10 @@ function updateCanvasUi(output) {
   setCanvasButtonState("fullscreen", state.isFullscreen);
   setCanvasButtonState("select", state.canvasTool === "select" && !editActive);
   setCanvasButtonState("pan", state.canvasTool === "pan" && !editActive);
-  setCanvasButtonDisabled("undo", state.undoStack.length === 0);
-  setCanvasButtonDisabled("redo", state.redoStack.length === 0);
-  setCanvasButtonDisabled("reset-variant", !hasGeometryOverridesFor(state.selectedVariantId));
-  setCanvasButtonDisabled("reset-all-edits", !hasGeometryOverrides());
+  setCanvasButtonDisabled("undo", state.busy || state.undoStack.length === 0);
+  setCanvasButtonDisabled("redo", state.busy || state.redoStack.length === 0);
+  setCanvasButtonDisabled("reset-variant", state.busy || !hasGeometryOverridesFor(state.selectedVariantId));
+  setCanvasButtonDisabled("reset-all-edits", state.busy || !hasGeometryOverrides());
 
   els.previewFrame.classList.toggle("is-edit-mode", editActive);
   els.previewFrame.classList.toggle("labels-on", labelsActive);
@@ -5586,7 +5608,9 @@ function selectedElementDetails(output) {
         area: Number(room.area) || polygonArea(points),
         source: "generated",
         relationships: relationshipsForElement(variant, "room", room.id, room),
-        diagnostics: diagnosticsForElement(output, [room.id, room.unitId, room.externalId])
+        // Keep room notes local. Including the parent unit id matched every
+        // sibling room because generated room ids share the unit-id prefix.
+        diagnostics: diagnosticsForElement(output, [room.id, room.externalId])
       };
     }
   }
@@ -8758,8 +8782,22 @@ function collectDiagnostics(output) {
         }))
     : [];
 
+  const seen = new Set();
   return [...top, ...variantDiagnostics, ...failedChecks]
-    .filter((diagnostic) => diagnostic && diagnostic.severity !== "info");
+    .filter((diagnostic) => diagnostic && diagnostic.severity !== "info")
+    .filter((diagnostic) => {
+      // Engine diagnostics may mirror failed validation checks. Presenting both
+      // made one issue look like two and inflated every review count.
+      const key = [
+        diagnostic.severity || "warning",
+        String(diagnostic.code || diagnostic.name || "").replace(/^validation\./i, ""),
+        diagnostic.message || diagnostic.reason || "",
+        diagnostic.sourceId || ""
+      ].join("\u001f");
+      if (seen.has(key)) { return false; }
+      seen.add(key);
+      return true;
+    });
 }
 
 function diagnosticSummary(output) {
@@ -8845,7 +8883,15 @@ function applyGeometryOverrides(variant, forValidation = false) {
         polygon: { ...(item.polygon || {}), points },
         area: round(polygonArea(points)),
         bounds: bounds
-          ? { minX: bounds.minX, minY: bounds.minY, width: bounds.width, height: bounds.height }
+          ? {
+              minX: bounds.minX,
+              minY: bounds.minY,
+              maxX: bounds.maxX,
+              maxY: bounds.maxY,
+              width: bounds.width,
+              height: bounds.height,
+              area: round(bounds.width * bounds.height)
+            }
           : item.bounds,
         ...(kind === "room" && bounds
           ? { dimensions: { width: round(bounds.width), depth: round(bounds.height) } }
@@ -8854,11 +8900,23 @@ function applyGeometryOverrides(variant, forValidation = false) {
     });
   };
 
+  const rooms = overrideItems(variant.rooms, "room");
+  const roomsById = new Map((rooms || []).map((room) => [String(room.id || ""), room]));
+  const units = (overrideItems(variant.units, "unit") || []).map((unit) => ({
+    ...unit,
+    // UnitLayout carries its rooms as well as the variant-level room list.
+    // Keep both schema views identical for server-side area/program checks.
+    rooms: (unit.rooms || []).map((room) => roomsById.get(String(room.id || "")) || room)
+  }));
+
   const result = {
     ...variant,
-    status: "failed",
-    units: overrideItems(variant.units, "unit"),
-    rooms: overrideItems(variant.rooms, "room"),
+    // The live canvas is deliberately non-ready until checked, but the
+    // validation endpoint must receive the original candidate status or its
+    // candidate_generated check fails before examining edited geometry.
+    status: forValidation ? variant.status : "failed",
+    units,
+    rooms,
     corridors: (overrideItems(variant.corridors, "corridor") || []).map((corridor) => {
       // An edited corridor's centerline is re-derived from its new outline so
       // the dashed circulation line keeps tracking the polygon.
@@ -9304,13 +9362,10 @@ function friendlyCheckReason(check) {
 function formatInput() {
   try {
     const parsed = JSON.parse(els.inputEditor.value);
-    setInput(parsed, { preserveResponse: true });
-    saveDraft();
-    markInputDirty("Updating plan from JSON", 150);
-    renderAll();
+    els.inputEditor.value = JSON.stringify(parsed, null, 2);
+    setStatus("Input JSON formatted");
   } catch (error) {
-    setStatus("Input JSON is invalid");
-    renderError("invalid_json", error.message);
+    setStatus(`Input JSON is invalid · ${error.message}`);
   }
 }
 
@@ -9539,7 +9594,6 @@ function setBusy(busy, label) {
     els.validateBtn,
     els.loadSampleBtn,
     els.sampleSelect,
-    els.setupGenerateBtn,
     els.openInputBtn,
     els.applyJsonBtn,
     els.formatBtn,
@@ -9553,6 +9607,7 @@ function setBusy(busy, label) {
     els.previewFrame.classList.toggle("is-busy", Boolean(busy));
   }
   renderSetupGuide(currentVisualOutput());
+  updateCanvasUi(currentVisualOutput());
   updateExportActions(currentVisualOutput());
   if (busy) {
     setStatus(label || "Working");
