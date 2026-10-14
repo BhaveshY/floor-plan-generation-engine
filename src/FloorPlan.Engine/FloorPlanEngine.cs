@@ -1,3 +1,4 @@
+using FloorPlan.Engine.Editing;
 using FloorPlan.Engine.Generation;
 using FloorPlan.Engine.Input;
 using FloorPlan.Engine.Model;
@@ -90,6 +91,41 @@ public static class FloorPlanEngine
             PlanWriter.Site(brief.Site),
             variants,
             diagnostics.Select(PlanWriter.Diagnostic).ToList());
+    }
+
+    /// <summary>
+    /// Applies one edit to a variant generated (or edited) from <paramref name="input"/> and returns the
+    /// re-derived, re-validated variant. Stateless: the caller keeps the history.
+    /// </summary>
+    public static EditResponse Edit(EngineInput input, VariantOut variant, EditCommand command)
+    {
+        List<Diagnostic> diagnostics = new();
+        Brief? brief = BriefReader.Read(input, diagnostics);
+        if (brief is null)
+        {
+            return new EditResponse(false, "The input is invalid: " + (diagnostics.FirstOrDefault(d => d.Severity == Severity.Error)?.Message ?? "unknown error"), variant, Array.Empty<DiagnosticOut>(), null);
+        }
+
+        Plan plan;
+        try
+        {
+            plan = PlanReader.Read(variant, brief.Site);
+        }
+        catch (FormatException ex)
+        {
+            return new EditResponse(false, "The variant could not be read: " + ex.Message, variant, Array.Empty<DiagnosticOut>(), null);
+        }
+
+        EditResult result = PlanEditor.Apply(plan, brief, command);
+        VariantOut written = variant;
+        if (result.Accepted && command.Op != "wall_range")
+        {
+            List<Diagnostic> findings = PlanValidator.Validate(result.Plan, brief);
+            written = PlanWriter.Variant(result.Plan, brief, variant.Rank, variant.Strategy, findings, PlanScorer.Score(result.Plan, brief, findings));
+        }
+
+        RangeOut? range = result.Range is { } r ? new RangeOut(r.Min, r.Max) : null;
+        return new EditResponse(result.Accepted, result.Message, written, result.NewErrors.Select(PlanWriter.Diagnostic).ToList(), range);
     }
 
     private static MetadataOut Metadata(Brief brief) => new(

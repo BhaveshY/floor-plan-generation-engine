@@ -101,3 +101,8 @@ public sealed record EngineOutput(
     SiteOut? Site,
     IReadOnlyList<VariantOut> Variants,
     IReadOnlyList<DiagnosticOut> Diagnostics);
+
+public sealed record RangeOut(double Min, double Max);
+
+/// <summary>The result of an edit: the (possibly unchanged) variant, why, and any validation errors it would introduce.</summary>
+public sealed record EditResponse(bool Accepted, string Message, VariantOut Variant, IReadOnlyList<DiagnosticOut> NewErrors, RangeOut? Range);
