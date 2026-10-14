@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <RootNamespace>FloorPlan.Studio</RootNamespace>
+    <AssemblyName>FloorPlan.Studio</AssemblyName>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <Description>Local floor plan studio: serves the browser UI and the generate/edit API on loopback.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\FloorPlan.Engine\FloorPlan.Engine.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="FloorPlan.Studio.Tests" />
+  </ItemGroup>
+</Project>

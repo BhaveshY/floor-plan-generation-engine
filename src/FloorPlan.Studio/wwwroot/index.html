@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Floor Plan Studio · EBA</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23fa6400'/%3E%3Cpath d='M9 9h14v14H9z M16 9v8h7' fill='none' stroke='white' stroke-width='2.4'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="app">
+    <!-- Top bar -->
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">EBA</span>
+        <span class="brand-name">Floor Plan Studio</span>
+        <span class="brand-sep" aria-hidden="true">/</span>
+        <span id="projectName" class="project-name">Untitled</span>
+        <span id="statusPill" class="status-pill" data-tone="idle">Ready</span>
+      </div>
+      <div class="segmented" role="tablist" aria-label="View">
+        <button type="button" role="tab" data-view="plan" aria-selected="true">Plan</button>
+        <button type="button" role="tab" data-view="model3d" aria-selected="false">3D</button>
+      </div>
+      <div class="topbar-actions">
+        <button type="button" class="icon-btn" data-action="undo" title="Undo (Ctrl+Z)" aria-label="Undo" disabled>
+          <svg viewBox="0 0 20 20"><path d="M7 5L3 9l4 4M3 9h9a5 5 0 0 1 0 10h-2"/></svg>
+        </button>
+        <button type="button" class="icon-btn" data-action="redo" title="Redo (Ctrl+Shift+Z)" aria-label="Redo" disabled>
+          <svg viewBox="0 0 20 20"><path d="M13 5l4 4-4 4M17 9H8a5 5 0 0 0 0 10h2"/></svg>
+        </button>
+        <div class="menu">
+          <button type="button" class="btn" id="exportBtn" aria-haspopup="true" aria-expanded="false">
+            Export <svg viewBox="0 0 20 20" class="chev"><path d="M6 8l4 4 4-4"/></svg>
+          </button>
+          <div class="menu-list" id="exportMenu" role="menu" hidden>
+            <button type="button" role="menuitem" data-export="plan-json"><strong>Plan JSON</strong><span>Selected variant with edits · AutoCAD FPIMPORT, Grasshopper</span></button>
+            <button type="button" role="menuitem" data-export="svg"><strong>Drawing (SVG)</strong><span>The plan as a vector drawing</span></button>
+            <button type="button" role="menuitem" data-export="glb"><strong>3D model (.glb)</strong><span>For Rhino, Blender, viewers</span></button>
+            <button type="button" role="menuitem" data-export="all-json"><strong>All variants</strong><span>Full engine output</span></button>
+            <button type="button" role="menuitem" data-export="input-json"><strong>Brief (input JSON)</strong><span>Reproduce this run later or headless</span></button>
+            <button type="button" role="menuitem" data-export="copy-api"><strong>Copy API request</strong><span>POST /api/generate body</span></button>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <!-- Brief -->
+    <aside class="side side-left" aria-label="Brief">
+      <div class="side-scroll">
+        <section class="block">
+          <label class="label" for="briefText">Describe what you need</label>
+          <textarea id="briefText" class="prompt" rows="4"
+            placeholder="e.g. 2 BHK apartment with a study and a balcony&#10;or: 42 x 22 m floor, mostly one-beds, 1.8 m corridor"></textarea>
+          <button type="button" class="btn btn-primary btn-block" id="briefBtn">
+            Generate from brief <kbd>Ctrl ↵</kbd>
+          </button>
+          <div id="understood" class="chips" hidden></div>
+        </section>
+
+        <section class="block">
+          <div class="block-head"><h2>Building</h2></div>
+          <div class="segmented segmented-full" role="radiogroup" aria-label="Layout">
+            <button type="button" role="radio" data-mode="multi_unit" aria-checked="true">Apartment floor</button>
+            <button type="button" role="radio" data-mode="single_dwelling" aria-checked="false">Single apartment</button>
+          </div>
+          <div class="grid2">
+            <label class="field"><span>Width</span><span class="input-unit"><input id="plateWidth" type="number" min="4" max="300" step="0.5"><em>m</em></span></label>
+            <label class="field"><span>Depth</span><span class="input-unit"><input id="plateDepth" type="number" min="4" max="300" step="0.5"><em>m</em></span></label>
+          </div>
+          <div id="coreBlock">
+            <label class="switch"><input id="hasCore" type="checkbox"><span>Stair core</span></label>
+            <div class="grid4" id="coreFields">
+              <label class="field"><span>X</span><input id="coreX" type="number" step="0.5"></label>
+              <label class="field"><span>Y</span><input id="coreY" type="number" step="0.5"></label>
+              <label class="field"><span>W</span><input id="coreW" type="number" min="1" step="0.5"></label>
+              <label class="field"><span>D</span><input id="coreD" type="number" min="1" step="0.5"></label>
+            </div>
+          </div>
+        </section>
+
+        <section class="block" id="mixBlock">
+          <div class="block-head"><h2>Unit mix</h2><span class="hint" id="mixTotal"></span></div>
+          <div class="mix" id="mixRows"></div>
+          <details class="disclosure">
+            <summary>Area ranges</summary>
+            <div class="mix-areas" id="mixAreas"></div>
+          </details>
+        </section>
+
+        <section class="block" id="programBlock" hidden>
+          <div class="block-head"><h2>Rooms</h2></div>
+          <div class="steppers" id="programSteppers"></div>
+          <label class="switch"><input id="pgDining" type="checkbox"><span>Separate dining</span></label>
+          <label class="switch"><input id="pgBalcony" type="checkbox"><span>Balcony</span></label>
+        </section>
+
+        <details class="block disclosure-block">
+          <summary><h2>Rules</h2></summary>
+          <div class="grid2">
+            <label class="field"><span>Corridor</span><span class="input-unit"><input id="corridorWidth" type="number" min="0.9" max="4" step="0.1"><em>m</em></span></label>
+            <label class="field"><span>Doors</span><span class="input-unit"><input id="doorWidth" type="number" min="0.7" max="1.5" step="0.05"><em>m</em></span></label>
+            <label class="field"><span>Min. unit</span><span class="input-unit"><input id="minUnitArea" type="number" min="0" step="1"><em>m²</em></span></label>
+            <label class="field"><span>Variants</span><input id="variantCount" type="number" min="1" max="12" step="1"></label>
+          </div>
+          <label class="field"><span>Area targets</span>
+            <select id="strictness">
+              <option value="relaxed">Relaxed</option>
+              <option value="balanced">Warn when off target</option>
+              <option value="strict">Strict (fail when off target)</option>
+            </select>
+          </label>
+          <label class="switch"><input id="dayBedrooms" type="checkbox"><span>Bedrooms need daylight</span></label>
+          <label class="switch"><input id="dayLiving" type="checkbox"><span>Living rooms need daylight</span></label>
+        </details>
+      </div>
+      <footer class="side-foot">
+        <select id="templateSelect" aria-label="Template"></select>
+        <button type="button" class="btn" id="templateBtn" title="Load this template">Load</button>
+        <button type="button" class="icon-btn" id="importBtn" title="Open a brief or plan JSON file" aria-label="Open file">
+          <svg viewBox="0 0 20 20"><path d="M3 6.5V15a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8a1 1 0 0 0-1-1h-6L8.5 5H4a1 1 0 0 0-1 1.5z"/></svg>
+        </button>
+        <input id="importFile" type="file" accept=".json,application/json" hidden>
+      </footer>
+    </aside>
+
+    <!-- Canvas -->
+    <main class="stage" aria-label="Plan">
+      <div class="canvas" id="canvas" data-tool="select">
+        <svg id="planSvg" role="img" aria-label="Floor plan" tabindex="0"></svg>
+        <div id="viewer3d" class="viewer3d" hidden></div>
+
+        <div class="toolpill" role="toolbar" aria-label="Tools" id="planTools">
+          <button type="button" data-tool="select" class="active" title="Select and drag walls, doors, windows (V)" aria-label="Select">
+            <svg viewBox="0 0 20 20"><path d="M5 3l10 7-4.5.8 2.3 4.6-1.8.9-2.3-4.6L5 15z" fill="currentColor" stroke="none"/></svg>
+          </button>
+          <button type="button" data-tool="door" title="Add door — click a wall (D)" aria-label="Add door">
+            <svg viewBox="0 0 20 20"><path d="M4 17h12M6 17V4h7v13M11 10.5h.01"/></svg>
+          </button>
+          <button type="button" data-tool="window" title="Add window — click near a facade (W)" aria-label="Add window">
+            <svg viewBox="0 0 20 20"><rect x="4" y="4" width="12" height="12" rx="1"/><path d="M10 4v12M4 10h12"/></svg>
+          </button>
+          <button type="button" data-tool="split" title="Split room — click inside a room, Shift turns the cut (S)" aria-label="Split room">
+            <svg viewBox="0 0 20 20"><rect x="3" y="4" width="14" height="12" rx="1"/><path d="M10 2.5v15" stroke-dasharray="2 2"/></svg>
+          </button>
+          <span class="sep"></span>
+          <button type="button" data-zoom="out" title="Zoom out (−)" aria-label="Zoom out"><svg viewBox="0 0 20 20"><path d="M5 10h10"/></svg></button>
+          <button type="button" data-zoom="fit" class="zoom-label" id="zoomLabel" title="Fit (0)">100%</button>
+          <button type="button" data-zoom="in" title="Zoom in (+)" aria-label="Zoom in"><svg viewBox="0 0 20 20"><path d="M5 10h10M10 5v10"/></svg></button>
+          <span class="sep"></span>
+          <div class="menu">
+            <button type="button" id="layersBtn" title="Overlays" aria-label="Overlays" aria-haspopup="true" aria-expanded="false">
+              <svg viewBox="0 0 20 20"><path d="M10 3l7 4-7 4-7-4zM3 11l7 4 7-4"/></svg>
+            </button>
+            <div class="menu-list menu-up" id="layersMenu" hidden>
+              <label><input type="checkbox" data-layer="furniture" checked> Furniture</label>
+              <label><input type="checkbox" data-layer="labels" checked> Room labels</label>
+              <label><input type="checkbox" data-layer="dimensions" checked> Dimensions</label>
+              <label><input type="checkbox" data-layer="circulation"> Circulation</label>
+              <label><input type="checkbox" data-layer="graph"> Room connections</label>
+              <label><input type="checkbox" data-layer="units"> Unit outlines</label>
+              <label><input type="checkbox" data-layer="grid"> 1 m grid</label>
+            </div>
+          </div>
+        </div>
+
+        <div class="toolpill toolpill-3d" role="toolbar" aria-label="3D tools" id="modelTools" hidden>
+          <button type="button" data-camera="orbit" class="active">Orbit</button>
+          <button type="button" data-camera="walk">Walk</button>
+          <span class="sep"></span>
+          <span class="pill-hint" id="viewerHint">Drag to orbit · scroll to zoom</span>
+        </div>
+
+        <div class="canvas-badge" id="canvasBadge" hidden></div>
+        <div class="readout" id="readout" hidden></div>
+        <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+        <div class="empty" id="emptyState" hidden></div>
+      </div>
+
+      <div class="variants" aria-label="Variants">
+        <div class="variants-head">
+          <span>Variants</span>
+          <span id="variantSummary" class="hint"></span>
+        </div>
+        <div class="variants-strip" id="variantStrip"></div>
+      </div>
+    </main>
+
+    <!-- Inspector -->
+    <aside class="side side-right" aria-label="Inspector">
+      <div class="segmented segmented-full tabs" role="tablist">
+        <button type="button" role="tab" data-tab="overview" aria-selected="true">Overview</button>
+        <button type="button" role="tab" data-tab="rooms" aria-selected="false">Schedule</button>
+        <button type="button" role="tab" data-tab="checks" aria-selected="false">Checks <span id="checkCount" class="count"></span></button>
+      </div>
+      <div class="side-scroll" id="inspector"></div>
+    </aside>
+  </div>
+
+  <script src="plan-render.js"></script>
+  <script src="edit.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
