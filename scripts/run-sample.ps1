@@ -52,7 +52,7 @@ if ([string]::IsNullOrWhiteSpace($Output)) {
 
 $dotnetPath = Get-Dotnet
 Write-Host "Running sample '$Sample'..."
-& $dotnetPath run --project (Join-Path $repoRoot "FloorPlanGeneration.Cli") -- --sample $Sample --output $Output --summary
+& $dotnetPath run --project (Join-Path $repoRoot "src\FloorPlan.Cli") -c Release -- generate $Sample -o $Output
 
 if ($LASTEXITCODE -ne 0) {
     exit $LASTEXITCODE

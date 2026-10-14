@@ -36,9 +36,11 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p public/schemas/1.2
+          mkdir -p public/schemas/3.0 public/schemas/1.2
           cp schemas/*.schema.json public/schemas/
-          cp schemas/*.schema.json public/schemas/1.2/
+          cp schemas/*.schema.json public/schemas/3.0/
+          # v1.2 stays published so documents that reference its $id keep resolving.
+          cp schemas/1.2/*.schema.json public/schemas/1.2/
           cp schemas/README.md public/schemas/README.md
           touch public/.nojekyll
 

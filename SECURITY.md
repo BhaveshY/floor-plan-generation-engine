@@ -1,16 +1,16 @@
-# Security Policy
+# Security policy
 
-## Supported Versions
+## Supported versions
 
-The current supported development line is `0.1.x`.
+The `3.x` line.
 
-## Reporting a Vulnerability
+## Model
 
-Open a private security advisory on GitHub or contact the repository owner directly. Please include:
+The studio is a local tool: it binds to `127.0.0.1`, rejects other host headers, sends a strict
+Content-Security-Policy, keeps no server-side state and calls no external services. Do not expose it on a network
+without putting authentication in front of it.
 
-- affected version or commit
-- input contract or CLI command that triggers the issue
-- expected impact
-- any proposed mitigation
+## Reporting a vulnerability
 
-Do not open a public issue for vulnerabilities that could expose local files, execute unexpected commands, or corrupt generated output used by downstream adapters.
+Open a private security advisory on GitHub or contact the repository owner directly, with the affected version,
+the input or request that triggers it, and the expected impact.

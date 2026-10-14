@@ -1,24 +1,19 @@
 # Contributing
 
-Thanks for improving the floor plan generation engine.
-
-## Development
-
-Use the solution-level commands before opening a pull request:
-
 ```bash
-dotnet restore FloorPlanGeneration.sln
-dotnet build FloorPlanGeneration.sln --configuration Release --no-restore
-dotnet test FloorPlanGeneration.sln --configuration Release --no-build
-dotnet pack FloorPlanGeneration.sln --configuration Release --no-build
+dotnet build FloorPlan.sln -c Release
+dotnet test FloorPlan.sln -c Release
+python adapters/grasshopper/test_fp_generate.py
 ```
 
-## Contract Changes
+All of these must pass before a pull request. See `AGENTS.md` for the rules that keep generation deterministic,
+validation independent and edits safe.
 
-- Keep `schemas/*.schema.json`, DTOs, sample inputs, and golden contract fixtures in sync.
-- Add or update tests for new diagnostics, validation checks, generated fields, and schema behavior.
-- Breaking JSON changes require a major schema version, migration notes, and new versioned schema URLs.
+## Contract changes
+
+Keep `src/FloorPlan.Engine/Output/OutputDtos.cs`, `schemas/*.schema.json` and `SchemaTests` in sync. Breaking
+changes need a new schema version and a note in `CHANGELOG.md`.
 
 ## Scope
 
-Keep RhinoCommon, Grasshopper SDK, IFC, and other adapter dependencies outside the core engine and CLI unless a dedicated adapter project is added.
+RhinoCommon, AutoCAD and other host dependencies stay in `adapters/` and `hosts/`, never in the engine.

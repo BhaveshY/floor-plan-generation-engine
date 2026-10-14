@@ -29,6 +29,6 @@ get_dotnet() {
 }
 
 DOTNET_PATH="$(get_dotnet)"
-URL="http://localhost:$PORT"
-echo "Starting Floor Plan Engine Web at $URL"
-"$DOTNET_PATH" run --project "$REPO_ROOT/FloorPlanGeneration.Web" --urls "$URL"
+URL="http://127.0.0.1:$PORT"
+echo "Starting Floor Plan Studio at $URL (Ctrl+C to stop)"
+"$DOTNET_PATH" run --project "$REPO_ROOT/src/FloorPlan.Studio" -c Release -- --urls "$URL"

@@ -1,4 +1,4 @@
-name: .NET CI
+name: CI
 
 on:
   push:
@@ -19,16 +19,25 @@ jobs:
           dotnet-version: 8.0.x
 
       - name: Restore
-        run: dotnet restore FloorPlanGeneration.sln
+        run: dotnet restore FloorPlan.sln
 
       - name: Build
-        run: dotnet build FloorPlanGeneration.sln --configuration Release --no-restore --nologo --verbosity minimal
+        run: dotnet build FloorPlan.sln --configuration Release --no-restore --nologo --verbosity minimal
 
       - name: Test
-        run: dotnet test FloorPlanGeneration.sln --configuration Release --no-build --nologo --verbosity minimal
+        run: dotnet test FloorPlan.sln --configuration Release --no-build --nologo --verbosity minimal
+        env:
+          FP_FUZZ: "48"
 
-      - name: Pack library
-        run: dotnet pack FloorPlanGeneration/FloorPlanGeneration.csproj --configuration Release --no-build --nologo --verbosity minimal
+      - name: CLI smoke test
+        run: |
+          set -euo pipefail
+          for sample in rectangular-core l-shaped-core moderately-irregular-core narrow-strip; do
+            dotnet src/FloorPlan.Cli/bin/Release/net8.0/floorplan.dll generate "$sample" -o "/tmp/$sample.json"
+          done
+          dotnet src/FloorPlan.Cli/bin/Release/net8.0/floorplan.dll brief "2 BHK apartment with a study" --generate --best -o /tmp/plan.json
+          dotnet src/FloorPlan.Cli/bin/Release/net8.0/floorplan.dll validate /tmp/plan.json -o /tmp/validated.json
 
-      - name: Pack CLI tool
-        run: dotnet pack FloorPlanGeneration.Cli/FloorPlanGeneration.Cli.csproj --configuration Release --no-build --nologo --verbosity minimal
+      - name: Grasshopper adapter (offline tests)
+        working-directory: adapters/grasshopper
+        run: python3 test_fp_generate.py

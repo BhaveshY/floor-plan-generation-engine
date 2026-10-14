@@ -1,236 +1,103 @@
-# EBA Floor Plan Generator
+# EBA Floor Plan Engine
 
-Generate residential floor plans from natural-language briefs or JSON constraints, edit them in a browser studio, and export the results — for building floors (corridor + unit mix) and single apartments alike.
+Generates residential floor plans from a floor plate and a brief: corridor floors with a unit mix, or a single
+apartment with a room programme. Every plan is validated independently, scored, and can be edited in the browser
+studio, where walls, doors, windows and rooms are re-validated on every change.
 
-The engine accepts architectural boundaries and fixed constraints as JSON, then returns ranked 2D floor plan variants with validation status, diagnostics, topology, and a portable hypergraph contract compatible with the `BhaveshY/hypergraph` `DataNode` shape. RhinoCommon/Grasshopper integration is intentionally kept as an adapter layer; the core engine is JSON I/O only.
+- **Engine** (`src/FloorPlan.Engine`): deterministic .NET 8 library. JSON in, ranked variants out.
+- **Studio** (`src/FloorPlan.Studio`): local web app for briefing, generating, editing, 3D and export.
+- **CLI** (`src/FloorPlan.Cli`): headless `floorplan generate | brief | validate | samples | schema`.
+- **Grasshopper** (`adapters/grasshopper`): paste-in component for Rhino 7/8.
+- **AutoCAD 2019** (`hosts/FloorPlan.AutoCad`): `FPGENERATE`, `FPIMPORT` and `FPSTUDIO` commands.
 
-## Using an AI agent?
-
-Point your agent (Claude Code, Codex, Cursor, …) at this repository and tell it to set the app up — **`AGENTS.md`** contains everything it needs: a one-command setup that self-installs a local .NET 8 SDK into `./.dotnet` (no admin rights, nothing global), run/build/test commands, an API smoke test, and the repo's safety rules. In short:
-
-```text
-Clone the repo, then run scripts/run-web.ps1 (Windows) or scripts/run-web.sh (macOS/Linux)
-and open http://localhost:5127.
-```
-
-## Easiest Start
-
-If you want the visual app, run one of these commands from the repo folder.
-
-Windows double-click:
-
-```text
-scripts\run-web.bat
-```
-
-Windows PowerShell:
+## Quick start
 
 ```powershell
-.\scripts\run-web.ps1
+./scripts/run-web.ps1          # Windows
 ```
-
-macOS/Linux:
 
 ```bash
-./scripts/run-web.sh
+./scripts/run-web.sh           # macOS / Linux
 ```
 
-The app opens at `http://localhost:5127` with sample loading, JSON file import, autosaved drafts, JSON editing, validation, generation, variant review, diagnostics, SVG preview, SVG export, and output export.
+The script uses a global .NET 8 SDK, or installs one into `./.dotnet` (no admin rights), then serves the studio at
+**http://127.0.0.1:5127**. Type a brief (`2 BHK apartment with a study and a balcony`,
+`42 x 22 m floor, mostly one-beds, 1.8 m corridor`) or set the plate, core and unit mix on the left.
 
-Manual geometry edits are stored as a studio overlay, not silently rewritten into the
-immutable engine result. **Run checks** sends the effective edited geometry through the
-same backend validator used for generated candidates. An edited JSON download declares
-the `studio-edited-plan-1.0` schema and reports whether validation is current; derived
-topology and adapter data remain explicitly stale, so production exports stay disabled
-until those artifacts are recomputed. Use **Reset variant** or **Reset all** to discard
-overlays without regenerating the base plan.
+## Studio
 
-If you just want to get an output JSON file without opening the web app, run one of these commands.
+| Area | What it does |
+|---|---|
+| Top bar | Plan / 3D, undo / redo, Export (plan JSON, SVG, GLB, all variants, input JSON, API request) |
+| Left | Brief, plate size and core, unit mix or room programme, rules. Changes regenerate after a short pause. |
+| Canvas | Select (V), add door (D), add window (W), split room (S). Drag walls, doors and windows; scroll to zoom, drag to pan. Overlays: furniture, labels, dimensions, circulation, room connections, unit outlines, grid. |
+| Bottom | Ranked variants with unit mix, efficiency and validity. |
+| Right | Overview (verdict, KPIs, mix against target), Schedule (rooms and units), Checks (every validation finding), and the inspector for the selected element. |
 
-Windows PowerShell:
+Edits are sent to the engine (`POST /api/edit`). An edit that would introduce a new validation error is rejected
+with the reason, so a valid plan stays valid. Drafts are kept in the browser's local storage.
 
-```powershell
-.\scripts\run-sample.ps1
-```
-
-Windows double-click:
-
-```text
-scripts\run-sample.bat
-```
-
-macOS/Linux:
+## CLI
 
 ```bash
-./scripts/run-sample.sh
+dotnet run --project src/FloorPlan.Cli -c Release -- generate samples/l-shaped-core.json -o out.json
+dotnet run --project src/FloorPlan.Cli -c Release -- generate rectangular-core --best -o plan.json
+dotnet run --project src/FloorPlan.Cli -c Release -- brief "2 BHK apartment with a study" --generate --best -o plan.json
+dotnet run --project src/FloorPlan.Cli -c Release -- validate plan.json
+dotnet run --project src/FloorPlan.Cli -c Release -- samples
+dotnet run --project src/FloorPlan.Cli -c Release -- schema input
 ```
 
-The script writes `outputs/rectangular-core-output.json`. If .NET 8 is not installed, the script installs a local copy into `.dotnet/` for this folder.
+JSON goes to stdout (or `-o`), a one-line summary to stderr. Exit codes: `0` success or partial, `1` usage or
+invalid input, `2` no valid plan. `--best` writes a *plan document* (`{kind, site, input, variant}`): the format the
+studio exports and imports, and AutoCAD `FPIMPORT` reads.
 
-To try another built-in sample:
+## HTTP API
 
-```powershell
-.\scripts\run-sample.ps1 -Sample l-shaped-core
-```
+The studio binds to loopback only and accepts `localhost` / `127.0.0.1` host headers.
 
-Available sample names:
+| Method | Path | Body | Returns |
+|---|---|---|---|
+| GET | `/api/health` | | engine version |
+| GET | `/api/samples`, `/api/samples/{name}` | | sample list / input document |
+| GET | `/api/schemas/{input\|output}` | | JSON schema |
+| POST | `/api/brief` | `{text}` | `{understood, dwelling, seed, input}` |
+| POST | `/api/generate` | `{input}` or `{brief}` or `{sampleName}`, optional `seed`, `variants` | `{status, bestVariantId, understood, input, output}` |
+| POST | `/api/edit` | `{input, variant, command}` | `{accepted, message, variant, newErrors, range}` |
+| POST | `/api/validate` | `{input, variant}` | as `/api/edit` |
+
+Edit commands (`command.op`): `move_wall`, `move_room_edge`, `wall_range`, `split_room`, `merge_rooms`,
+`set_room_type`, `add_door`, `move_door`, `resize_door`, `flip_door`, `set_door_kind`, `remove_door`, `add_window`,
+`move_window`, `resize_window`, `remove_window`, `set_unit_type`, `revalidate`.
+
+Input and output are described by `schemas/floor-plan-engine-{input,output}.schema.json` (schema 3.0, metres).
+The input format is the v1.2 one; fields v3 no longer uses are still accepted.
+
+## Grasshopper and AutoCAD
+
+- **Grasshopper**: see [`adapters/grasshopper/README.md`](adapters/grasshopper/README.md). Brief, input file, or a
+  plate and cores drawn in Rhino; outputs rooms, units, walls, doors, windows and labels; optional bake to `FP::*`
+  layers.
+- **AutoCAD 2019**: see [`hosts/FloorPlan.AutoCad/README.md`](hosts/FloorPlan.AutoCad/README.md). `FPGENERATE` turns
+  a closed polyline (and core polylines) into a drawn plan; `FPIMPORT` draws any plan JSON on `FP-*` layers.
+
+Both talk to the running studio server, so start it first.
+
+## How generation works
+
+See [`docs/how-it-works.md`](docs/how-it-works.md). In short: an integer-millimetre rectilinear kernel; a search
+over corridor networks that leaves bays of habitable depth (5 to 12.5 m); bays split into units by dynamic
+programming against the target mix; each unit laid out from zoned templates (living zone on the facade, private
+zone behind a hall, wet rooms grouped) and scored; walls, doors and windows derived from the room tiling; then an
+independent validator and scorer.
+
+## Development
 
 ```bash
-dotnet run --project FloorPlanGeneration.Cli -- --list-samples
+dotnet build FloorPlan.sln -c Release
+dotnet test FloorPlan.sln -c Release            # FP_FUZZ=200 for a longer fuzz run
+python adapters/grasshopper/test_fp_generate.py # FP_URL=http://127.0.0.1:5127 adds live tests
+dotnet build hosts/FloorPlan.AutoCad -c Release # needs AutoCAD 2019 installed
 ```
 
-## What is included
-
-- `FloorPlanGeneration/` - deterministic C# engine, geometry validation, topology graph, portable hypergraph output, candidate generation, ranking, diagnostics.
-- `FloorPlanGeneration.Cli/` - JSON-in / JSON-out command-line wrapper.
-- `FloorPlanGeneration.Web/` - local web app for editing inputs, generating variants, previewing layouts, and inspecting diagnostics.
-- `FloorPlanGeneration.Tests/` - xUnit tests for valid generation and failure diagnostics.
-- `schemas/*.schema.json` - published JSON Schema artifacts for the input and output contracts.
-- `docs/floor-plan-generation-engine.md` - detailed architecture, schemas, Rhino layer naming, and MVP limitations.
-- `docs/rhino-grasshopper-adapter-contract.md` - dependency-free adapter contract for Rhino and Grasshopper projects.
-- `docs/roadmap.md` - concise remaining gaps and next integration steps.
-- `samples/floor-plan-generation/*.json` - rectangular, L-shaped, moderately irregular, and infeasible sample inputs.
-
-## Quick Start
-
-Run the web app with the helper script. It uses an installed .NET 8 SDK when available and otherwise installs a local SDK under `.dotnet/` for this repo:
-
-```powershell
-.\scripts\run-web.ps1
-```
-
-If you already have .NET 8 on your PATH, this direct command also works:
-
-```bash
-dotnet run --project FloorPlanGeneration.Web --urls http://localhost:5127
-```
-
-Then open `http://localhost:5127`.
-
-Useful local web API endpoints:
-
-```bash
-curl http://localhost:5127/api/manifest
-curl http://localhost:5127/api/samples
-curl -X POST http://localhost:5127/api/generate \
-  -H "Content-Type: application/json" \
-  -d "{\"sampleName\":\"rectangular-core\",\"variants\":1}"
-```
-
-Run the CLI sample with the helper script:
-
-```powershell
-.\scripts\run-sample.ps1
-```
-
-Or, with .NET 8 already on PATH:
-
-```bash
-dotnet build FloorPlanGeneration.sln
-dotnet test FloorPlanGeneration.sln --no-build
-
-dotnet run --project FloorPlanGeneration.Cli -- \
-  --sample rectangular-core \
-  --output outputs/rectangular-core-output.json \
-  --summary
-```
-
-Validate a contract, cleanup, and feasibility dry run without generating variants:
-
-```bash
-dotnet run --project FloorPlanGeneration.Cli -- \
-  --sample rectangular-core \
-  --validate-only \
-  --summary
-```
-
-Create a starter input file that you can edit:
-
-```bash
-dotnet run --project FloorPlanGeneration.Cli -- \
-  --write-sample rectangular-core \
-  --output my-first-floorplate.json
-```
-
-Print the published JSON Schema artifacts without reading engine input:
-
-```bash
-dotnet run --project FloorPlanGeneration.Cli -- --print-input-schema
-dotnet run --project FloorPlanGeneration.Cli -- --print-output-schema
-```
-
-Useful CLI overrides:
-
-```bash
-dotnet run --project FloorPlanGeneration.Cli -- \
-  --sample l-shaped-core \
-  --output outputs/l-shaped-output.json \
-  --seed 5601 \
-  --variants 5 \
-  --summary
-```
-
-The moderately irregular sample exercises a stepped floorplate with one fixed core:
-
-```bash
-dotnet run --project FloorPlanGeneration.Cli -- \
-  --sample moderately-irregular-core \
-  --output outputs/moderately-irregular-output.json \
-  --summary
-```
-
-The infeasible sample is expected to return exit code `2` and failed JSON with diagnostics:
-
-```bash
-dotnet run --project FloorPlanGeneration.Cli -- \
-  --sample infeasible-narrow \
-  --summary
-```
-
-## Packaged Tool
-
-After packing the CLI, it can be installed as a local .NET tool:
-
-```bash
-dotnet pack FloorPlanGeneration.Cli/FloorPlanGeneration.Cli.csproj --configuration Release
-
-dotnet tool install FloorPlanGeneration.Cli \
-  --tool-path .tools \
-  --add-source FloorPlanGeneration.Cli/bin/Release \
-  --version 0.1.0
-
-.tools/floorplan-gen --list-samples
-.tools/floorplan-gen --sample rectangular-core --output outputs/rectangular-core-output.json --summary
-```
-
-## AI Agent Contract
-
-Claude Code, Codex, and other automation tools should use the structured CLI manifest instead of scraping this README:
-
-```bash
-dotnet run --project FloorPlanGeneration.Cli -- --ai-manifest
-```
-
-The CLI is designed to be agent-friendly:
-
-- stdout is JSON for generation, validation, schema, sample, and manifest commands.
-- `--summary` writes compact run status to stderr.
-- stdin accepts EngineInput JSON when neither `--input` nor `--sample` is supplied.
-- `--variants` accepts values from `1` through `20`.
-- exit code `0` means success, `2` means failed engine/CLI JSON output, `3` means partial output with `--fail-on-partial`, and `64` means usage error.
-- every generated variant includes `topology.hypergraph` with a recursive `DataNode` tree, explicit nodes, hyperedges, incidence records, and subdivision/adjacency/area/angle/incidence matrices.
-
-## Design Principles
-
-- Headless JSON I/O core.
-- Deterministic generation with seed-based variation.
-- Honest validation failures with machine-readable diagnostics.
-- Rhino/Grasshopper coupling only through future adapters.
-- Strict CLI JSON parsing: unknown JSON properties fail fast instead of being silently ignored.
-- Published schema version `1.2` with strict input schema, output schema, and compact golden contract fixtures.
-- Portable hypergraph output: recursive `DataNode` JSON (`name`, `area`, `angle`, `mergeid`, `final`, `children`, `connected`, `treeNodeMesh`) plus explicit hyperedges and matrices.
-- Adapter-facing output metadata for schema version, seed, effective generation settings, floorplate bounds/areas, stable `externalId` values, and predictable layer names such as `FP::Input::Boundary`, `FP::Input::Fixed`, `FP::Generated::Units`, `FP::Generated::Corridors`, and `FP::Generated::Diagnostics`.
-
-## MVP Scope
-
-This MVP targets rectangular, L-shaped, and moderately irregular orthogonal floorplates with one fixed core. Candidate placement is obstacle-aware for holes and blocking fixed elements, but still heuristic and template-based. It is not a finished architectural design system; it is a production-oriented engine skeleton with explicit validation and extension points. See `docs/roadmap.md` for the remaining product gaps.
+Agents: read [`AGENTS.md`](AGENTS.md).

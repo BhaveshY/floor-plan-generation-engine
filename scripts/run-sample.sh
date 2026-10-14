@@ -33,5 +33,5 @@ mkdir -p "$(dirname "$OUTPUT")"
 DOTNET_PATH="$(get_dotnet)"
 
 echo "Running sample '$SAMPLE'..."
-"$DOTNET_PATH" run --project "$REPO_ROOT/FloorPlanGeneration.Cli" -- --sample "$SAMPLE" --output "$OUTPUT" --summary
+"$DOTNET_PATH" run --project "$REPO_ROOT/src/FloorPlan.Cli" -c Release -- generate "$SAMPLE" -o "$OUTPUT"
 echo "Done. Output written to $OUTPUT"
