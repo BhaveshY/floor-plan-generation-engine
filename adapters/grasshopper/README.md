@@ -1,89 +1,43 @@
-# Grasshopper Adapter — EBA Floor Plan Generator
+# Grasshopper component
 
-Generate floor plans from a written brief directly inside Grasshopper, preview
-them as curves, and bake them to the contract layers (`FP::Generated::…`) —
-using the same engine, AI brief parsing (Claude/Codex) and validation as the
-web studio. Works in **Rhino 7 and Rhino 8**, no plugins or packages to install.
+Generates floor plans inside Grasshopper (Rhino 7 and 8) through the local studio server. No plug-ins or packages.
 
-## 1. Start the engine server (once)
+## Setup
 
-From the repo folder:
-
-- Windows: `scripts\run-web.ps1`
-- macOS/Linux: `./scripts/run-web.sh`
-
-This self-installs a local .NET 8 SDK if needed and serves
-`http://localhost:5127`. Leave it running. (Optional: with a `claude` or
-`codex` CLI installed and logged in, briefs are read by AI; otherwise a
-built-in parser handles common phrasings.)
-
-## 2. Create the component
-
-1. Open Grasshopper and drop a Python script component onto the canvas:
-   - **Rhino 7**: `Maths → Script → GhPython Script`
-   - **Rhino 8**: `Maths → Script → Python 3 Script` (or GhPython)
-2. Zoom in on the component and add/rename inputs and outputs to match the
-   tables below (right-click each input for *Type hint* and *Item Access*).
-3. Double-click the component and paste the entire contents of
-   [`fp_generate.py`](fp_generate.py). Done.
+1. Start the server: `scripts\run-web.ps1` (Windows) or `./scripts/run-web.sh`. It serves `http://127.0.0.1:5127`.
+2. Drop a Python script component on the canvas (Rhino 7: *GhPython Script*; Rhino 8: *Python 3 Script* or
+   *GhPython*).
+3. Add the inputs and outputs below, then paste the contents of [`fp_generate.py`](fp_generate.py).
 
 ### Inputs
 
-| Name       | Type hint | Access | Wire up                                | Required |
-|------------|-----------|--------|----------------------------------------|----------|
-| `brief`    | str       | item   | Panel — e.g. `a 2 bhk apartment`        | yes |
-| `run`      | bool      | item   | Button or Toggle                        | yes |
-| `bake`     | bool      | item   | Button — bake to Rhino layers           | no |
-| `variant`  | int       | item   | Slider 0–3 — ranked variant to show     | no (0 = best) |
-| `seed`     | int       | item   | Slider — override the layout seed       | no (brief-derived) |
-| `variants` | int       | item   | Slider 1–20 — how many to generate      | no (4) |
-| `use_ai`   | bool      | item   | Toggle — Claude/Codex reads the brief   | no (True) |
-| `provider` | str       | item   | Panel — `claude` or `codex`             | no (server default) |
-| `base_url` | str       | item   | Panel — engine URL                      | no (`http://localhost:5127`) |
+| Name | Type hint | Access | Use |
+|---|---|---|---|
+| `brief` | str | item | `2 BHK apartment with a study`, `40 x 22 m floor, mostly one-beds` |
+| `plate` | Curve | item | optional closed polyline: the floor plate (replaces the brief's plate) |
+| `cores` | Curve | list | optional closed polylines: stair/lift cores |
+| `entry` | Point3d | item | optional main entrance on the plate edge |
+| `input` | str | item | optional engine input document, as JSON text or a `.json` path (a studio plan export works too); wins over `brief` |
+| `run` | bool | item | generate when True |
+| `bake` | bool | item | bake the shown variant |
+| `variant` | int | item | ranked variant, 0 = best |
+| `seed` | int | item | optional layout seed |
+| `variants` | int | item | optional number of variants (1 to 12) |
+| `base_url` | str | item | optional server URL |
 
 ### Outputs
 
-| Name          | Content                                      |
-|---------------|----------------------------------------------|
-| `status`      | one-line run report (status, validity, score, seed, parser) |
-| `rooms`       | closed PolylineCurves, one per room          |
-| `room_names`  | `Bathroom`, `Bedroom`, … (parallel to rooms) |
-| `room_areas`  | m² per room                                  |
-| `units`       | closed PolylineCurves, one per unit          |
-| `unit_names`  | unit type per curve                          |
-| `walls`       | LineCurves (wall centerlines)                |
-| `doors`       | Point3d door locations                       |
-| `corridors`   | corridor outlines (empty for single dwellings) |
-| `labels_text` | label strings                                |
-| `labels_pts`  | Point3d label anchors                        |
+`status`, `rooms`, `room_names`, `room_areas`, `units`, `unit_names`, `walls`, `wall_widths`, `doors`, `windows`,
+`corridors`, `labels_text`, `labels_pts`. Rooms, units and corridors are closed polylines; walls are centrelines with
+their thickness in `wall_widths`; doors and windows are lines across their opening.
 
-## 3. Use it
+Geometry is in metres in world XY: draw plates in a metre document. Baking writes to `FP::Units`, `FP::Rooms`,
+`FP::Circulation`, `FP::Walls`, `FP::Doors`, `FP::Windows` and `FP::Labels`, with the engine id in the `fp.id` user
+string.
 
-- Type a brief in the panel — `a 1 room kitchen apartment`, `a 3 bhk apartment
-  with a bright living room`, `residential floor with studios 36 x 20`,
-  `l-shaped floor with a mix of studios and two beds` — and press **run**.
-- With `use_ai` on, expect 10–20 s while Claude/Codex reads the brief; the
-  built-in parser is instant. The `status` output names which parser ran.
-- Slide `variant` to flip through the ranked alternatives; change `seed` to
-  explore new schemes for the same brief.
-- Press **bake** to write the variant into Rhino on the contract layers
-  (`FP::Generated::Units/Rooms/Corridors/Walls/Doors`), with object names and
-  the stable `externalId` stored as a user string on every object — ready for
-  downstream BIM/IFC workflows per
-  [`docs/rhino-grasshopper-adapter-contract.md`](../../docs/rhino-grasshopper-adapter-contract.md).
+## Tests
 
-## Troubleshooting
-
-- **"Engine call failed … Is the server running"** — start step 1; check
-  `http://localhost:5127/api/health` in a browser.
-- **AI parse is slow or unavailable** — set `use_ai` to False for instant
-  heuristic parsing, or install/log in the `claude`/`codex` CLI.
-- **Plain geometry only** — units are meters in world XY; set your Rhino
-  document units to meters for true scale.
-
-## Testing without Rhino
-
-`test_fp_generate.py` runs the component's full pipeline (brief → intent →
-engine input → variant → geometry) against a live server using a small
-Rhino-geometry shim: `python test_fp_generate.py` (add `FP_TEST_AI=1` to also
-exercise the AI parse).
+```bash
+python test_fp_generate.py                                   # offline, with a Rhino geometry shim
+FP_URL=http://127.0.0.1:5127 python test_fp_generate.py      # plus live tests against the server
+```

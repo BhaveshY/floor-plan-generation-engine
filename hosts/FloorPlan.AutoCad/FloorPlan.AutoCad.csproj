@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    AutoCAD 2019 plug-in (NETLOAD FloorPlan.AutoCad.dll). Built on its own, not part of FloorPlan.sln:
+      dotnet build hosts/FloorPlan.AutoCad -c Release
+    It talks to the local studio server over HTTP, so it shares no binaries with the .NET 8 engine.
+    Only core assemblies are referenced, so the commands also run in accoreconsole.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net472</TargetFramework>
+    <AssemblyName>FloorPlan.AutoCad</AssemblyName>
+    <RootNamespace>FloorPlan.AutoCad</RootNamespace>
+    <IsPackable>false</IsPackable>
+    <AutoCad2019Dir Condition="'$(AutoCad2019Dir)' == ''">C:\Program Files\Autodesk\AutoCAD 2019</AutoCad2019Dir>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies.net472" PrivateAssets="all" />
+    <Reference Include="accoremgd"><HintPath>$(AutoCad2019Dir)\accoremgd.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="acdbmgd"><HintPath>$(AutoCad2019Dir)\acdbmgd.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="System.Web.Extensions" />
+  </ItemGroup>
+  <Target Name="RequireAutoCad2019" BeforeTargets="ResolveReferences" Condition="!Exists('$(AutoCad2019Dir)\accoremgd.dll')">
+    <Error Text="AutoCAD 2019 was not found. Build with -p:AutoCad2019Dir=&quot;path to AutoCAD 2019&quot;." />
+  </Target>
+</Project>
