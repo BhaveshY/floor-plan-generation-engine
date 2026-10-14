@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <RootNamespace>FloorPlan.Engine</RootNamespace>
+    <Description>Deterministic residential floor plan generation, validation and editing (integer millimetres).</Description>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="..\..\samples\*.json" LinkBase="Samples" LogicalName="samples/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="..\..\schemas\*.json" LinkBase="Schemas" LogicalName="schemas/%(Filename)%(Extension)" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="FloorPlan.Engine.Tests" />
+  </ItemGroup>
+</Project>
