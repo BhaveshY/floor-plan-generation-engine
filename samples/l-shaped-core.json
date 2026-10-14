@@ -1,23 +1,21 @@
 {
   "project": {
-    "id": "moderately-irregular-core-sample",
-    "name": "Moderately Irregular Core Sample",
+    "id": "l-shaped-core-sample",
+    "name": "L-Shaped Core Sample",
     "units": "m",
     "tolerance": 0.01,
-    "seed": 9901
+    "seed": 5601
   },
   "floorplate": {
     "outer": {
-      "id": "moderately-irregular-floorplate-01",
+      "id": "l-shaped-floorplate-01",
       "points": [
         { "x": 0.0, "y": 0.0 },
-        { "x": 52.0, "y": 0.0 },
-        { "x": 52.0, "y": 16.0 },
-        { "x": 46.0, "y": 16.0 },
-        { "x": 46.0, "y": 28.0 },
-        { "x": 34.0, "y": 28.0 },
-        { "x": 34.0, "y": 34.0 },
-        { "x": 0.0, "y": 34.0 },
+        { "x": 44.0, "y": 0.0 },
+        { "x": 44.0, "y": 18.0 },
+        { "x": 28.0, "y": 18.0 },
+        { "x": 28.0, "y": 30.0 },
+        { "x": 0.0, "y": 30.0 },
         { "x": 0.0, "y": 0.0 }
       ]
     },
@@ -25,27 +23,27 @@
   },
   "fixedElements": [
     {
-      "id": "core-ir1",
+      "id": "core-l1",
       "type": "core",
       "blocksGeneration": true,
       "polygon": {
-        "id": "core-ir1",
+        "id": "core-l1",
         "points": [
-          { "x": 22.0, "y": 12.0 },
-          { "x": 28.0, "y": 12.0 },
-          { "x": 28.0, "y": 18.0 },
-          { "x": 22.0, "y": 18.0 },
-          { "x": 22.0, "y": 12.0 }
+          { "x": 18.0, "y": 8.0 },
+          { "x": 24.0, "y": 8.0 },
+          { "x": 24.0, "y": 14.0 },
+          { "x": 18.0, "y": 14.0 },
+          { "x": 18.0, "y": 8.0 }
         ]
       }
     }
   ],
   "access": {
     "entryPoints": [
-      { "x": 22.0, "y": 0.0 }
+      { "x": 21.0, "y": 0.0 }
     ],
     "verticalCoreAccess": [
-      { "x": 22.0, "y": 18.0 }
+      { "x": 21.0, "y": 14.0 }
     ],
     "corridorStartPoints": [],
     "corridorEndPoints": [],
@@ -58,9 +56,9 @@
   },
   "program": {
     "targetUnitTypes": [
-      { "type": "studio", "minArea": 30.0, "maxArea": 95.0, "targetRatio": 0.30, "weight": 1.0 },
-      { "type": "one_bed", "minArea": 55.0, "maxArea": 150.0, "targetRatio": 0.50, "weight": 1.0 },
-      { "type": "two_bed", "minArea": 80.0, "maxArea": 190.0, "targetRatio": 0.20, "weight": 0.8 }
+      { "type": "studio", "minArea": 30.0, "maxArea": 52.0, "targetRatio": 0.30, "weight": 1.0 },
+      { "type": "one_bed", "minArea": 48.0, "maxArea": 75.0, "targetRatio": 0.45, "weight": 1.0 },
+      { "type": "two_bed", "minArea": 68.0, "maxArea": 100.0, "targetRatio": 0.25, "weight": 0.8 }
     ],
     "roomTypes": [
       { "type": "bedroom", "minArea": 10.0, "minWidth": 2.7, "minDepth": 2.7, "requiresDaylight": true },
@@ -79,7 +77,7 @@
     "minUnitArea": 25.0
   },
   "generationSettings": {
-    "variantCount": 4,
+    "variantCount": 5,
     "timeLimitMilliseconds": 1000,
     "strictness": "balanced",
     "weightedVariation": true,

@@ -1,0 +1,1513 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://bhaveshy.github.io/floor-plan-generation-engine/schemas/1.2/floor-plan-engine-output.schema.json",
+  "title": "Floor Plan Generation Engine Output",
+  "description": "Version 1.2 JSON contract for ranked floor plan generation results, validation diagnostics, layer names, stable external ids, and portable hypergraph output.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "projectId",
+    "status",
+    "metadata",
+    "variants",
+    "diagnostics"
+  ],
+  "properties": {
+    "projectId": {
+      "type": "string"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "not_started",
+        "validated",
+        "succeeded",
+        "partial",
+        "failed"
+      ]
+    },
+    "metadata": {
+      "$ref": "#/$defs/metadata"
+    },
+    "variants": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/layoutVariant"
+      }
+    },
+    "diagnostics": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/diagnostic"
+      }
+    },
+    "recommendation": {
+      "$ref": "#/$defs/recommendation"
+    },
+    "critique": {
+      "$ref": "#/$defs/qualityCritique"
+    }
+  },
+  "$defs": {
+    "qualityCritique": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "flaggedVariantIds",
+        "variants"
+      ],
+      "properties": {
+        "flaggedVariantIds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "variants": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/variantCritique"
+          }
+        }
+      }
+    },
+    "variantCritique": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "variantId",
+        "passed",
+        "findings"
+      ],
+      "properties": {
+        "variantId": {
+          "type": "string"
+        },
+        "passed": {
+          "type": "boolean"
+        },
+        "findings": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/critiqueFinding"
+          }
+        }
+      }
+    },
+    "critiqueFinding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "dimension",
+        "severity",
+        "message",
+        "score"
+      ],
+      "properties": {
+        "dimension": {
+          "type": "string",
+          "enum": [
+            "daylight",
+            "egress",
+            "proportion",
+            "adjacency"
+          ]
+        },
+        "severity": {
+          "type": "string",
+          "enum": [
+            "warning",
+            "info"
+          ]
+        },
+        "message": {
+          "type": "string"
+        },
+        "score": {
+          "type": "number"
+        }
+      }
+    },
+    "recommendation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "recommendedVariantId",
+        "rationale",
+        "ranking"
+      ],
+      "properties": {
+        "recommendedVariantId": {
+          "type": "string"
+        },
+        "rationale": {
+          "type": "string"
+        },
+        "ranking": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/variantRanking"
+          }
+        }
+      }
+    },
+    "variantRanking": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "variantId",
+        "rank",
+        "score",
+        "passed",
+        "highlights"
+      ],
+      "properties": {
+        "variantId": {
+          "type": "string"
+        },
+        "rank": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "score": {
+          "type": "number"
+        },
+        "passed": {
+          "type": "boolean"
+        },
+        "highlights": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "metadata": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schemaVersion",
+        "engineVersion",
+        "projectUnits",
+        "tolerance",
+        "seed",
+        "generationSettings",
+        "layers",
+        "floorplate"
+      ],
+      "properties": {
+        "schemaVersion": {
+          "type": "string",
+          "const": "1.2"
+        },
+        "engineVersion": {
+          "type": "string"
+        },
+        "projectUnits": {
+          "type": "string"
+        },
+        "tolerance": {
+          "type": "number",
+          "minimum": 0
+        },
+        "seed": {
+          "type": "integer"
+        },
+        "generationSettings": {
+          "$ref": "#/$defs/generationSettingsSummary"
+        },
+        "layers": {
+          "$ref": "#/$defs/layers"
+        },
+        "floorplate": {
+          "$ref": "#/$defs/floorplateSummary"
+        }
+      }
+    },
+    "generationSettingsSummary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "variantCount",
+        "timeLimitMilliseconds",
+        "strictness",
+        "weightedVariation",
+        "scoringWeights"
+      ],
+      "properties": {
+        "variantCount": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 20
+        },
+        "timeLimitMilliseconds": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "strictness": {
+          "type": "string",
+          "enum": [
+            "relaxed",
+            "balanced",
+            "strict"
+          ]
+        },
+        "weightedVariation": {
+          "type": "boolean"
+        },
+        "layoutMode": {
+          "type": "string",
+          "enum": [
+            "multi_unit",
+            "single_dwelling",
+            "staedtebau_v2"
+          ]
+        },
+        "scoringWeights": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "number",
+            "minimum": 0
+          }
+        }
+      }
+    },
+    "layers": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "inputBoundary",
+        "inputHoles",
+        "inputFixed",
+        "inputAccess",
+        "inputFacade",
+        "units",
+        "rooms",
+        "corridors",
+        "walls",
+        "doors",
+        "labels",
+        "diagnostics",
+        "topology"
+      ],
+      "properties": {
+        "inputBoundary": {
+          "type": "string"
+        },
+        "inputHoles": {
+          "type": "string"
+        },
+        "inputFixed": {
+          "type": "string"
+        },
+        "inputAccess": {
+          "type": "string"
+        },
+        "inputFacade": {
+          "type": "string"
+        },
+        "units": {
+          "type": "string",
+          "const": "FP::Generated::Units"
+        },
+        "rooms": {
+          "type": "string",
+          "const": "FP::Generated::Rooms"
+        },
+        "corridors": {
+          "type": "string",
+          "const": "FP::Generated::Corridors"
+        },
+        "walls": {
+          "type": "string",
+          "const": "FP::Generated::Walls"
+        },
+        "doors": {
+          "type": "string",
+          "const": "FP::Generated::Doors"
+        },
+        "labels": {
+          "type": "string",
+          "const": "FP::Generated::Labels"
+        },
+        "diagnostics": {
+          "type": "string",
+          "const": "FP::Generated::Diagnostics"
+        },
+        "topology": {
+          "type": "string",
+          "const": "FP::Generated::Topology"
+        },
+        "unoccupied": {
+          "type": "string",
+          "const": "FP::Generated::Unoccupied"
+        }
+      }
+    },
+    "floorplateSummary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "bounds",
+        "grossArea",
+        "holeArea",
+        "blockingFixedElementArea",
+        "usableArea"
+      ],
+      "properties": {
+        "bounds": {
+          "$ref": "#/$defs/bounds"
+        },
+        "grossArea": {
+          "type": "number",
+          "minimum": 0
+        },
+        "holeArea": {
+          "type": "number",
+          "minimum": 0
+        },
+        "blockingFixedElementArea": {
+          "type": "number",
+          "minimum": 0
+        },
+        "usableArea": {
+          "type": "number",
+          "minimum": 0
+        }
+      }
+    },
+    "layoutVariant": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "variantId",
+        "externalId",
+        "seed",
+        "status",
+        "units",
+        "rooms",
+        "corridors",
+        "walls",
+        "doorsOpenings",
+        "labels",
+        "metrics",
+        "validation",
+        "diagnostics",
+        "topology"
+      ],
+      "properties": {
+        "variantId": {
+          "type": "string"
+        },
+        "externalId": {
+          "$ref": "#/$defs/externalId"
+        },
+        "seed": {
+          "type": "integer"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "candidate",
+            "valid",
+            "failed"
+          ]
+        },
+        "units": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/unitLayout"
+          }
+        },
+        "rooms": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/roomLayout"
+          }
+        },
+        "corridors": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/corridorLayout"
+          }
+        },
+        "walls": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/wallLayout"
+          }
+        },
+        "doorsOpenings": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/doorOpening"
+          }
+        },
+        "labels": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/labelLayout"
+          }
+        },
+        "metrics": {
+          "$ref": "#/$defs/variantMetrics"
+        },
+        "validation": {
+          "$ref": "#/$defs/validationReport"
+        },
+        "diagnostics": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/diagnostic"
+          }
+        },
+        "topology": {
+          "$ref": "#/$defs/topologyGraph"
+        },
+        "unoccupied": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/unoccupiedLayout" }
+        },
+        "summary": {
+          "$ref": "#/$defs/floorAreaSummary"
+        }
+      }
+    },
+    "unitLayout": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "externalId",
+        "type",
+        "polygon",
+        "bounds",
+        "area",
+        "rooms",
+        "facadeLength",
+        "score",
+        "layer"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "externalId": {
+          "$ref": "#/$defs/externalId"
+        },
+        "type": {
+          "type": "string"
+        },
+        "polygon": {
+          "$ref": "#/$defs/polygon"
+        },
+        "bounds": {
+          "$ref": "#/$defs/bounds"
+        },
+        "area": {
+          "type": "number",
+          "minimum": 0
+        },
+        "rooms": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/roomLayout"
+          }
+        },
+        "facadeLength": {
+          "type": "number",
+          "minimum": 0
+        },
+        "score": {
+          "type": "number",
+          "minimum": 0
+        },
+        "layer": {
+          "type": "string",
+          "const": "FP::Generated::Units"
+        },
+        "extras": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/extraAreaLayout" }
+        },
+        "clear": {
+          "$ref": "#/$defs/clearGeometryLayout"
+        }
+      }
+    },
+    "extraAreaLayout": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "externalId", "kind", "label", "polygon", "bounds", "area", "layer"],
+      "properties": {
+        "id": { "type": "string" },
+        "externalId": { "$ref": "#/$defs/externalId" },
+        "kind": { "type": "string" },
+        "label": { "type": "string" },
+        "polygon": { "$ref": "#/$defs/polygon" },
+        "bounds": { "$ref": "#/$defs/bounds" },
+        "area": { "type": "number", "minimum": 0 },
+        "layer": { "type": "string", "const": "FP::Generated::Units" }
+      }
+    },
+    "clearGeometryLayout": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clearArea", "regions"],
+      "properties": {
+        "clearArea": { "type": "number", "minimum": 0 },
+        "regions": { "type": "array", "items": { "$ref": "#/$defs/polygon" } }
+      }
+    },
+    "unoccupiedLayout": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "externalId", "polygon", "bounds", "area", "wingId", "reason", "layer"],
+      "properties": {
+        "id": { "type": "string" },
+        "externalId": { "$ref": "#/$defs/externalId" },
+        "polygon": { "$ref": "#/$defs/polygon" },
+        "bounds": { "$ref": "#/$defs/bounds" },
+        "area": { "type": "number", "minimum": 0 },
+        "wingId": { "type": "string" },
+        "reason": { "type": "string" },
+        "layer": { "type": "string", "const": "FP::Generated::Unoccupied" }
+      }
+    },
+    "unitTypeSummary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type", "count", "minFacadeWidth", "minArea", "targetArea", "maxArea", "grossArea", "clearArea"
+      ],
+      "properties": {
+        "type": { "type": "string" },
+        "count": { "type": "integer", "minimum": 0 },
+        "minFacadeWidth": { "type": "number", "minimum": 0 },
+        "minArea": { "type": "number", "minimum": 0 },
+        "targetArea": { "type": "number", "minimum": 0 },
+        "maxArea": { "type": "number", "minimum": 0 },
+        "grossArea": { "type": "number", "minimum": 0 },
+        "clearArea": { "type": "number", "minimum": 0 }
+      }
+    },
+    "floorAreaReconciliation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["leftSide", "rightSide", "difference", "tolerance", "passed"],
+      "properties": {
+        "leftSide": { "type": "number", "minimum": 0 },
+        "rightSide": { "type": "number", "minimum": 0 },
+        "difference": { "type": "number", "minimum": 0 },
+        "tolerance": { "type": "number", "minimum": 0 },
+        "passed": { "type": "boolean" }
+      }
+    },
+    "floorAreaSummary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "externalGrossArea", "facadeGrid", "internalArea", "facadeArea", "coreArea", "corridorGrossArea",
+        "corridorCoreOverlapArea", "corridorNetArea", "coreAndCorridorArea", "unitTypes",
+        "extraArea", "innerUnoccupiedArea", "otherUnassignedArea", "efficiency", "reconciliation"
+      ],
+      "properties": {
+        "externalGrossArea": { "type": "number", "minimum": 0 },
+        "facadeGrid": { "type": "number", "exclusiveMinimum": 0 },
+        "internalArea": { "type": "number", "minimum": 0 },
+        "facadeArea": { "type": "number", "minimum": 0 },
+        "coreArea": { "type": "number", "minimum": 0 },
+        "corridorGrossArea": { "type": "number", "minimum": 0 },
+        "corridorCoreOverlapArea": { "type": "number", "minimum": 0 },
+        "corridorNetArea": { "type": "number", "minimum": 0 },
+        "coreAndCorridorArea": { "type": "number", "minimum": 0 },
+        "unitTypes": { "type": "array", "items": { "$ref": "#/$defs/unitTypeSummary" } },
+        "extraArea": { "type": "number", "minimum": 0 },
+        "innerUnoccupiedArea": { "type": "number", "minimum": 0 },
+        "otherUnassignedArea": { "type": "number", "minimum": 0 },
+        "efficiency": { "type": "number", "minimum": 0 },
+        "reconciliation": { "$ref": "#/$defs/floorAreaReconciliation" }
+      }
+    },
+    "roomLayout": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "externalId",
+        "unitId",
+        "roomType",
+        "polygon",
+        "bounds",
+        "area",
+        "dimensions",
+        "daylight",
+        "layer"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "externalId": {
+          "$ref": "#/$defs/externalId"
+        },
+        "unitId": {
+          "type": "string"
+        },
+        "roomType": {
+          "type": "string"
+        },
+        "polygon": {
+          "$ref": "#/$defs/polygon"
+        },
+        "bounds": {
+          "$ref": "#/$defs/bounds"
+        },
+        "area": {
+          "type": "number",
+          "minimum": 0
+        },
+        "dimensions": {
+          "$ref": "#/$defs/spaceDimensions"
+        },
+        "daylight": {
+          "type": "boolean"
+        },
+        "layer": {
+          "type": "string",
+          "const": "FP::Generated::Rooms"
+        }
+      }
+    },
+    "corridorLayout": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "externalId",
+        "polygon",
+        "bounds",
+        "centerline",
+        "width",
+        "connections",
+        "layer"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "externalId": {
+          "$ref": "#/$defs/externalId"
+        },
+        "polygon": {
+          "$ref": "#/$defs/polygon"
+        },
+        "bounds": {
+          "$ref": "#/$defs/bounds"
+        },
+        "centerline": {
+          "$ref": "#/$defs/line"
+        },
+        "width": {
+          "type": "number",
+          "minimum": 0
+        },
+        "connections": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "layer": {
+          "type": "string",
+          "const": "FP::Generated::Corridors"
+        }
+      }
+    },
+    "wallLayout": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "externalId",
+        "centerline",
+        "thickness",
+        "layerType",
+        "layer"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "externalId": {
+          "$ref": "#/$defs/externalId"
+        },
+        "centerline": {
+          "$ref": "#/$defs/line"
+        },
+        "thickness": {
+          "type": "number",
+          "minimum": 0
+        },
+        "layerType": {
+          "type": "string"
+        },
+        "layer": {
+          "type": "string",
+          "const": "FP::Generated::Walls"
+        }
+      }
+    },
+    "doorOpening": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "externalId",
+        "location",
+        "width",
+        "hostWall",
+        "connectsSpaces",
+        "layer"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "externalId": {
+          "$ref": "#/$defs/externalId"
+        },
+        "location": {
+          "$ref": "#/$defs/point"
+        },
+        "width": {
+          "type": "number",
+          "minimum": 0
+        },
+        "hostWall": {
+          "type": "string"
+        },
+        "connectsSpaces": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "layer": {
+          "type": "string",
+          "const": "FP::Generated::Doors"
+        }
+      }
+    },
+    "labelLayout": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "externalId",
+        "text",
+        "location",
+        "targetId",
+        "layer"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "externalId": {
+          "$ref": "#/$defs/externalId"
+        },
+        "text": {
+          "type": "string"
+        },
+        "location": {
+          "$ref": "#/$defs/point"
+        },
+        "targetId": {
+          "type": "string"
+        },
+        "layer": {
+          "type": "string",
+          "const": "FP::Generated::Labels"
+        }
+      }
+    },
+    "variantMetrics": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "efficiency",
+        "netGrossRatio",
+        "sellableArea",
+        "corridorArea",
+        "unitMixMatch",
+        "grossArea",
+        "score"
+      ],
+      "properties": {
+        "efficiency": {
+          "type": "number",
+          "minimum": 0
+        },
+        "netGrossRatio": {
+          "type": "number",
+          "minimum": 0
+        },
+        "sellableArea": {
+          "type": "number",
+          "minimum": 0
+        },
+        "corridorArea": {
+          "type": "number",
+          "minimum": 0
+        },
+        "unitMixMatch": {
+          "type": "number",
+          "minimum": 0
+        },
+        "grossArea": {
+          "type": "number",
+          "minimum": 0
+        },
+        "score": {
+          "type": "number",
+          "minimum": 0
+        }
+      }
+    },
+    "validationReport": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "passed",
+        "checks"
+      ],
+      "properties": {
+        "passed": {
+          "type": "boolean"
+        },
+        "checks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/validationCheck"
+          }
+        }
+      }
+    },
+    "validationCheck": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "passed",
+        "severity",
+        "reason",
+        "sourceId"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "passed": {
+          "type": "boolean"
+        },
+        "severity": {
+          "$ref": "#/$defs/severity"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "sourceId": {
+          "type": "string"
+        }
+      }
+    },
+    "diagnostic": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "severity",
+        "code",
+        "message",
+        "sourceId"
+      ],
+      "properties": {
+        "severity": {
+          "$ref": "#/$defs/severity"
+        },
+        "code": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        },
+        "sourceId": {
+          "type": "string"
+        },
+        "stage": {
+          "type": "string"
+        },
+        "measured": {
+          "type": "number"
+        },
+        "expected": {
+          "type": "string"
+        }
+      }
+    },
+    "topologyGraph": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "nodes",
+        "edges",
+        "hypergraph"
+      ],
+      "properties": {
+        "nodes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/spaceNode"
+          }
+        },
+        "edges": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/adjacencyEdge"
+          }
+        },
+        "hypergraph": {
+          "$ref": "#/$defs/floorPlanHypergraph"
+        }
+      }
+    },
+    "spaceNode": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "externalId",
+        "kind",
+        "referenceId",
+        "parentId"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "externalId": {
+          "$ref": "#/$defs/externalId"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "referenceId": {
+          "type": "string"
+        },
+        "parentId": {
+          "type": "string"
+        }
+      }
+    },
+    "adjacencyEdge": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "externalId",
+        "from",
+        "to",
+        "kind",
+        "reason"
+      ],
+      "properties": {
+        "externalId": {
+          "$ref": "#/$defs/externalId"
+        },
+        "from": {
+          "type": "string"
+        },
+        "to": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        }
+      }
+    },
+    "floorPlanHypergraph": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schemaVersion",
+        "source",
+        "root",
+        "nodes",
+        "hyperedges",
+        "incidence",
+        "matrices"
+      ],
+      "properties": {
+        "schemaVersion": {
+          "type": "string",
+          "const": "hypergraph-floorplan-1.0"
+        },
+        "source": {
+          "type": "string"
+        },
+        "root": {
+          "$ref": "#/$defs/hypergraphDataNode"
+        },
+        "nodes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/hypergraphNode"
+          }
+        },
+        "hyperedges": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/hyperedge"
+          }
+        },
+        "incidence": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/hypergraphIncidence"
+          }
+        },
+        "matrices": {
+          "$ref": "#/$defs/hypergraphMatrices"
+        }
+      }
+    },
+    "hypergraphDataNode": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "area",
+        "angle",
+        "mergeid",
+        "final",
+        "children",
+        "connected",
+        "treeNodeMesh"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "area": {
+          "type": "number",
+          "minimum": 0
+        },
+        "angle": {
+          "type": "number"
+        },
+        "mergeid": {
+          "type": "string"
+        },
+        "final": {
+          "type": "boolean"
+        },
+        "children": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/hypergraphDataNode"
+          }
+        },
+        "connected": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "treeNodeMesh": {
+          "$ref": "#/$defs/hypergraphTreeNodeMesh"
+        }
+      }
+    },
+    "hypergraphTreeNodeMesh": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "Area",
+        "Centroid"
+      ],
+      "properties": {
+        "Area": {
+          "type": "number",
+          "minimum": 0
+        },
+        "Centroid": {
+          "$ref": "#/$defs/hypergraphCentroid"
+        }
+      }
+    },
+    "hypergraphCentroid": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "X",
+        "Y",
+        "Z",
+        "Mag"
+      ],
+      "properties": {
+        "X": {
+          "type": "number"
+        },
+        "Y": {
+          "type": "number"
+        },
+        "Z": {
+          "type": "number"
+        },
+        "Mag": {
+          "type": "number",
+          "minimum": 0
+        }
+      }
+    },
+    "hypergraphNode": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "externalId",
+        "kind",
+        "referenceId",
+        "parentId",
+        "mergeId",
+        "final",
+        "level",
+        "area",
+        "angle",
+        "centroid",
+        "children",
+        "connected",
+        "attributes"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "externalId": {
+          "$ref": "#/$defs/externalId"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "referenceId": {
+          "type": "string"
+        },
+        "parentId": {
+          "type": "string"
+        },
+        "mergeId": {
+          "type": "string"
+        },
+        "final": {
+          "type": "boolean"
+        },
+        "level": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "area": {
+          "type": "number",
+          "minimum": 0
+        },
+        "angle": {
+          "type": "number"
+        },
+        "centroid": {
+          "$ref": "#/$defs/point"
+        },
+        "children": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "connected": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "attributes": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "hyperedge": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "externalId",
+        "kind",
+        "members",
+        "weight",
+        "attributes"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "externalId": {
+          "$ref": "#/$defs/externalId"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "members": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/hyperedgeMember"
+          }
+        },
+        "weight": {
+          "type": "number",
+          "minimum": 0
+        },
+        "attributes": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "hyperedgeMember": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "nodeId",
+        "role"
+      ],
+      "properties": {
+        "nodeId": {
+          "type": "string"
+        },
+        "role": {
+          "type": "string"
+        }
+      }
+    },
+    "hypergraphIncidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "externalId",
+        "nodeId",
+        "hyperedgeId",
+        "role",
+        "weight"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "externalId": {
+          "$ref": "#/$defs/externalId"
+        },
+        "nodeId": {
+          "type": "string"
+        },
+        "hyperedgeId": {
+          "type": "string"
+        },
+        "role": {
+          "type": "string"
+        },
+        "weight": {
+          "type": "number",
+          "minimum": 0
+        }
+      }
+    },
+    "hypergraphMatrices": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "nodeOrder",
+        "hyperedgeOrder",
+        "subdivisionConnectivity",
+        "adjacencyConnectivity",
+        "area",
+        "angle",
+        "incidence"
+      ],
+      "properties": {
+        "nodeOrder": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "hyperedgeOrder": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "subdivisionConnectivity": {
+          "$ref": "#/$defs/numberMatrix"
+        },
+        "adjacencyConnectivity": {
+          "$ref": "#/$defs/numberMatrix"
+        },
+        "area": {
+          "$ref": "#/$defs/numberMatrix"
+        },
+        "angle": {
+          "$ref": "#/$defs/numberMatrix"
+        },
+        "incidence": {
+          "$ref": "#/$defs/numberMatrix"
+        }
+      }
+    },
+    "numberMatrix": {
+      "type": "array",
+      "items": {
+        "type": "array",
+        "items": {
+          "type": "number"
+        }
+      }
+    },
+    "polygon": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "points"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "points": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/point"
+          }
+        }
+      }
+    },
+    "line": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "start",
+        "end"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "start": {
+          "$ref": "#/$defs/point"
+        },
+        "end": {
+          "$ref": "#/$defs/point"
+        }
+      }
+    },
+    "point": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "x",
+        "y"
+      ],
+      "properties": {
+        "x": {
+          "type": "number"
+        },
+        "y": {
+          "type": "number"
+        }
+      }
+    },
+    "bounds": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "minX",
+        "minY",
+        "maxX",
+        "maxY",
+        "width",
+        "height",
+        "area"
+      ],
+      "properties": {
+        "minX": {
+          "type": "number"
+        },
+        "minY": {
+          "type": "number"
+        },
+        "maxX": {
+          "type": "number"
+        },
+        "maxY": {
+          "type": "number"
+        },
+        "width": {
+          "type": "number"
+        },
+        "height": {
+          "type": "number"
+        },
+        "area": {
+          "type": "number",
+          "minimum": 0
+        }
+      }
+    },
+    "spaceDimensions": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "width",
+        "depth"
+      ],
+      "properties": {
+        "width": {
+          "type": "number",
+          "minimum": 0
+        },
+        "depth": {
+          "type": "number",
+          "minimum": 0
+        }
+      }
+    },
+    "severity": {
+      "type": "string",
+      "enum": [
+        "info",
+        "warning",
+        "error"
+      ]
+    },
+    "externalId": {
+      "type": "string",
+      "pattern": "^fp://"
+    }
+  }
+}

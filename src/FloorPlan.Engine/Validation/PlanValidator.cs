@@ -109,12 +109,14 @@ public static class PlanValidator
                 continue;
             }
 
-            if (s.Type is not (RoomType.Hall or RoomType.Corridor or RoomType.Lobby or RoomType.Balcony) && s.Rect.Aspect > spec.MaxAspect + 1e-9)
+            if (s.Type is not (RoomType.Hall or RoomType.Corridor or RoomType.Lobby or RoomType.Balcony) && s.Rect.Aspect > spec.MaxAspect + 0.05)
             {
                 findings.Add(Diagnostic.Warning("room_dimensions.proportion", $"{s.Name} is {s.Rect.Aspect:0.0}:1; {s.Type.Name()} rooms work best up to {spec.MaxAspect:0.0}:1.", s.Id));
             }
 
-            if (s.Rect.Area > spec.PrefMaxArea * 1.5)
+            // Common storage rows off the corridor are tenant storage rooms, larger by design.
+            double oversize = s.Type == RoomType.Storage && s.UnitId is null ? 4 : 1.5;
+            if (s.Rect.Area > spec.PrefMaxArea * oversize)
             {
                 findings.Add(Diagnostic.Warning("room_dimensions.oversized", $"{s.Name} has {M2(s.Rect.Area)} m², well above the usual {M2(spec.PrefMaxArea)} m².", s.Id));
             }

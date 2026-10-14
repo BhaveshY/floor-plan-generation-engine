@@ -333,10 +333,13 @@ internal static class FloorGenerator
                         continue;
                     }
 
-                    // Value per metre of frontage, so the split does not favour many small units.
+                    // Fit is valued per metre of frontage (so many small units are not favoured) and falls below
+                    // zero well before the type's maximum, so units gravitate to their target size. The mix weight
+                    // is valued per unit, at the type's target width, so it adds units of a type instead of
+                    // stretching them.
                     long width = end - p;
-                    double fit = 1 - Math.Min(1, Math.Abs(width - target) / (double)target);
-                    double value = best[i] + ((fit + weight[o.Spec.Type] + jitter[o.Spec.Type]) * width / 1000.0);
+                    double fit = Math.Max(-1, 1 - (2.0 * Math.Abs(width - target) / target));
+                    double value = best[i] + (fit * width / 1000.0) + ((weight[o.Spec.Type] + jitter[o.Spec.Type]) * target / 1000.0);
                     if (value > best[j] + 1e-9)
                     {
                         best[j] = value;
@@ -408,7 +411,7 @@ internal static class FloorGenerator
     private static void Leftovers(Brief brief, PlanBuilder builder, Region leftover)
     {
         long need = brief.DoorWidth + 100;
-        foreach (Rect r in leftover.Rects)
+        foreach (Rect r in leftover.Components().SelectMany(c => Pieces(brief, builder, c, need)).ToList())
         {
             // Thin strips widen a neighbour (corridor first) when the union stays rectangular.
             if (r.ShortSide < brief.Spec(RoomType.Storage).MinWidth)
@@ -479,6 +482,52 @@ internal static class FloorGenerator
             }
 
             builder.AddCommon(RoomType.Shaft, r, "Shaft / void");
+        }
+    }
+
+    /// <summary>
+    /// Cuts one leftover component into rectangles that can be served: horizontal or vertical slabs, whichever
+    /// gives more floor a door onto circulation, and a piece served by corridors on two opposite sides is
+    /// halved so each half opens onto its own corridor (no unreachable strip in the middle).
+    /// </summary>
+    private static IEnumerable<Rect> Pieces(Brief brief, PlanBuilder builder, Region component, long need)
+    {
+        static Rect Flip(Rect r) => new(r.MinY, r.MinX, r.MaxY, r.MaxX);
+        List<Space> circulation = builder.Spaces.Where(s => s.Type.IsCirculation()).ToList();
+        long minWidth = brief.Spec(RoomType.Storage).MinWidth;
+        bool Served(Rect r) => r.ShortSide >= minWidth && circulation.Any(s => r.SharedEdge(s.Rect) is { } e && e.Length >= need);
+        long ServedArea(IReadOnlyList<Rect> rects) => rects.Where(Served).Sum(r => r.Area);
+
+        IReadOnlyList<Rect> horizontal = component.Rects;
+        IReadOnlyList<Rect> vertical = Region.From(component.Rects.Select(Flip)).Rects.Select(Flip).ToList();
+        long h = ServedArea(horizontal), v = ServedArea(vertical);
+        IReadOnlyList<Rect> chosen = v > h || (v == h && vertical.Count < horizontal.Count) ? vertical : horizontal;
+
+        foreach (Rect r in chosen)
+        {
+            Rect[]? halves = null;
+            foreach (Axis across in new[] { Axis.X, Axis.Y })
+            {
+                long depth = r.Extent(across);
+                bool low = circulation.Any(s => r.SharedEdge(s.Rect) is { } e && e.Axis == across.Other() && e.At == r.Min(across) && e.Length >= need);
+                bool high = circulation.Any(s => r.SharedEdge(s.Rect) is { } e && e.Axis == across.Other() && e.At == r.Max(across) && e.Length >= need);
+                if (low && high && depth >= 2 * Math.Max(minWidth, 2000))
+                {
+                    long mid = r.Min(across) + (depth / 200 * 100);
+                    Axis along = across.Other();
+                    halves = new[]
+                    {
+                        Rect.FromAxis(along, r.Min(along), r.Max(along), r.Min(across), mid),
+                        Rect.FromAxis(along, r.Min(along), r.Max(along), mid, r.Max(across)),
+                    };
+                    break;
+                }
+            }
+
+            foreach (Rect piece in halves ?? new[] { r })
+            {
+                yield return piece;
+            }
         }
     }
 

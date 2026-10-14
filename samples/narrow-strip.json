@@ -1,7 +1,7 @@
 {
   "project": {
-    "id": "infeasible-narrow-sample",
-    "name": "Infeasible Narrow Sample",
+    "id": "narrow-strip-sample",
+    "name": "Narrow Strip Sample",
     "units": "m",
     "tolerance": 0.01,
     "seed": 20260519

@@ -1,43 +1,27 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://bhaveshy.github.io/floor-plan-generation-engine/schemas/1.2/floor-plan-engine-input.schema.json",
-  "title": "Floor Plan Generation Engine Input",
-  "description": "Version 1.2 JSON contract for the headless floor plan generation engine input.",
+  "$id": "https://bhaveshy.github.io/floor-plan-generation-engine/schemas/3.0/floor-plan-engine-input.schema.json",
+  "title": "EBA Floor Plan Engine Input",
+  "description": "Schema version 3.0 of the engine input (EngineInput). Property names are camelCase. The engine reader is strict: an unknown property anywhere in the document is rejected with status 'invalid_input' (so a '$schema' property is not allowed either). Lengths are in project.units and areas in project.units squared; internally everything is rounded to integer millimetres. Fields marked deprecated are accepted for compatibility with v1.2 inputs but do not influence generation.",
   "type": "object",
   "additionalProperties": false,
-  "required": [
-    "floorplate"
-  ],
+  "required": ["floorplate"],
   "properties": {
-    "project": {
-      "$ref": "#/$defs/project"
-    },
-    "floorplate": {
-      "$ref": "#/$defs/floorplate"
-    },
+    "project": { "$ref": "#/$defs/project" },
+    "floorplate": { "$ref": "#/$defs/floorplate" },
     "fixedElements": {
+      "description": "Cores, stairs, lifts and shafts. Elements that block generation are cut out of the usable floor and must not overlap each other (error input.fixed_elements_overlap). An element entirely outside the plate is ignored with a warning (input.fixed_element_outside).",
       "type": "array",
-      "items": {
-        "$ref": "#/$defs/fixedElement"
-      }
+      "items": { "$ref": "#/$defs/fixedElement" }
     },
-    "access": {
-      "$ref": "#/$defs/access"
-    },
-    "facade": {
-      "$ref": "#/$defs/facade"
-    },
-    "program": {
-      "$ref": "#/$defs/program"
-    },
-    "rules": {
-      "$ref": "#/$defs/rules"
-    },
-    "generationSettings": {
-      "$ref": "#/$defs/generationSettings"
-    },
+    "access": { "$ref": "#/$defs/access" },
+    "facade": { "$ref": "#/$defs/facade" },
+    "program": { "$ref": "#/$defs/program" },
+    "rules": { "$ref": "#/$defs/rules" },
+    "generationSettings": { "$ref": "#/$defs/generationSettings" },
     "staedtebau": {
-      "$ref": "#/$defs/staedtebau"
+      "deprecated": true,
+      "description": "Removed in v3 (the Staedtebau typology mode). Any value is accepted and reported as ignored (info input.option_ignored)."
     }
   },
   "$defs": {
@@ -45,76 +29,44 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "id": {
-          "type": "string",
-          "minLength": 1
-        },
-        "name": {
-          "type": "string"
-        },
+        "id": { "type": "string", "description": "Echoed as projectId in the output. Default 'project' when missing or blank." },
+        "name": { "type": "string", "description": "Echoed as projectName in the output. Default 'Floor plan' when missing or blank." },
         "units": {
           "type": "string",
-          "minLength": 1
+          "enum": ["m", "meter", "meters", "metre", "metres", "cm", "mm"],
+          "default": "m",
+          "description": "Unit of every length in this document (areas are this unit squared). The reader trims and ignores case; an empty string means metres. Any other value is an error (input.units). The output is always in metres."
         },
         "tolerance": {
           "type": "number",
-          "minimum": 0.000001
+          "minimum": 0,
+          "default": 0.01,
+          "description": "Snapping tolerance in project units (effective minimum 1 mm): consecutive polygon vertices whose x or y differ by no more than this are snapped onto a common axis-aligned edge."
         },
-        "seed": {
-          "type": "integer"
-        }
-      }
-    },
-    "floorplate": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "outer"
-      ],
-      "properties": {
-        "outer": {
-          "$ref": "#/$defs/polygon"
-        },
-        "holes": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/polygon"
-          }
-        }
-      }
-    },
-    "polygon": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "points"
-      ],
-      "properties": {
-        "id": {
-          "type": "string"
-        },
-        "points": {
-          "type": "array",
-          "minItems": 3,
-          "items": {
-            "$ref": "#/$defs/point"
-          }
-        }
+        "seed": { "type": "integer", "default": 1, "description": "Deterministic seed: the same input and seed always produce the same output." }
       }
     },
     "point": {
       "type": "object",
       "additionalProperties": false,
-      "required": [
-        "x",
-        "y"
-      ],
+      "required": ["x", "y"],
+      "description": "A point in project units. Polygon coordinates must be finite and within ±1,000,000 project units (error input.coordinate_invalid). The reader defaults a missing coordinate to 0, so always send both.",
       "properties": {
-        "x": {
-          "type": "number"
-        },
-        "y": {
-          "type": "number"
+        "x": { "type": "number" },
+        "y": { "type": "number" }
+      }
+    },
+    "polygon": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["points"],
+      "description": "A simple rectilinear (axis-aligned) ring. The closing point may be repeated; duplicate and collinear vertices are dropped. After cleaning it needs at least 4 corners, only horizontal/vertical edges, no self-intersection and a non-zero area, otherwise error input.polygon_invalid. Missing or empty points is error input.polygon_missing.",
+      "properties": {
+        "id": { "type": "string" },
+        "points": {
+          "type": "array",
+          "minItems": 4,
+          "items": { "$ref": "#/$defs/point" }
         }
       }
     },
@@ -122,36 +74,37 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "id": {
-          "type": "string"
-        },
-        "start": {
-          "$ref": "#/$defs/point"
-        },
-        "end": {
-          "$ref": "#/$defs/point"
+        "id": { "type": "string" },
+        "start": { "$ref": "#/$defs/point" },
+        "end": { "$ref": "#/$defs/point" }
+      }
+    },
+    "floorplate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["outer"],
+      "description": "The floor plate. After subtracting holes it must be at least 9 m² (error input.plate_too_small).",
+      "properties": {
+        "outer": { "$ref": "#/$defs/polygon" },
+        "holes": {
+          "type": "array",
+          "description": "Courtyards or voids subtracted from the outer outline. A hole that is not inside the outer outline is an error (input.hole_outside).",
+          "items": { "$ref": "#/$defs/polygon" }
         }
       }
     },
     "fixedElement": {
       "type": "object",
       "additionalProperties": false,
-      "required": [
-        "polygon"
-      ],
       "properties": {
-        "id": {
-          "type": "string"
-        },
+        "id": { "type": "string", "description": "Default 'fixed-<n>' (1-based index). A duplicate id gets '-<n>' appended." },
         "type": {
-          "type": "string"
+          "type": "string",
+          "default": "core",
+          "description": "Free text, lower-cased. 'core', 'stair', 'stairs', 'staircase', 'elevator', 'lift' and 'vertical_access' are accessible (circulation connects to them); anything else (e.g. 'shaft') is an inaccessible obstruction."
         },
-        "polygon": {
-          "$ref": "#/$defs/polygon"
-        },
-        "blocksGeneration": {
-          "type": "boolean"
-        }
+        "polygon": { "$ref": "#/$defs/polygon", "description": "Required unless blocksGeneration is false. Clipped to the floor plate." },
+        "blocksGeneration": { "type": "boolean", "default": true, "description": "false: the element is ignored (info input.fixed_element_ignored)." }
       }
     },
     "access": {
@@ -160,76 +113,64 @@
       "properties": {
         "entryPoints": {
           "type": "array",
-          "items": {
-            "$ref": "#/$defs/point"
-          }
+          "description": "Building entrances. Each is snapped to the nearest point on the plate outline within 1.5 m; farther points are ignored with a warning (input.entry_not_on_facade).",
+          "items": { "$ref": "#/$defs/point" }
         },
         "verticalCoreAccess": {
           "type": "array",
-          "items": {
-            "$ref": "#/$defs/point"
-          }
+          "description": "Preferred core door positions. Each is assigned to the fixed element whose boundary is nearest, if within 2 m; others are ignored with a warning (input.core_access_unmatched).",
+          "items": { "$ref": "#/$defs/point" }
         },
         "corridorStartPoints": {
+          "deprecated": true,
           "type": "array",
-          "items": {
-            "$ref": "#/$defs/point"
-          }
+          "description": "Not used by v3 (info input.corridor_points_ignored when non-empty). Draw corridorCenterlines instead.",
+          "items": { "$ref": "#/$defs/point" }
         },
         "corridorEndPoints": {
+          "deprecated": true,
           "type": "array",
-          "items": {
-            "$ref": "#/$defs/point"
-          }
+          "description": "Not used by v3 (info input.corridor_points_ignored when non-empty). Draw corridorCenterlines instead.",
+          "items": { "$ref": "#/$defs/point" }
         },
         "corridorCenterlines": {
           "type": "array",
-          "items": {
-            "$ref": "#/$defs/line"
-          }
+          "description": "Forced corridors. Each axis-aligned centreline is thickened to rules.minCorridorWidth; a diagonal line or one whose corridor leaves the plate is ignored with a warning (input.corridor_centerline_ignored).",
+          "items": { "$ref": "#/$defs/line" }
         }
       }
     },
     "facade": {
       "type": "object",
       "additionalProperties": false,
+      "description": "Daylight on the plate outline. Every outline edge is daylight-capable unless a segment here marks it blind.",
       "properties": {
         "segments": {
           "type": "array",
-          "items": {
-            "$ref": "#/$defs/facadeSegment"
-          }
+          "items": { "$ref": "#/$defs/facadeSegment" }
         },
         "daylightCapableEdges": {
+          "deprecated": true,
           "type": "array",
-          "items": {
-            "type": "string"
-          }
+          "description": "Not read by v3: daylight is the default, so only blind edges need listing.",
+          "items": { "type": "string" }
         },
         "nonDaylightEdges": {
           "type": "array",
-          "items": {
-            "type": "string"
-          }
+          "description": "Ids of facade segments that have no daylight (party or fire walls).",
+          "items": { "type": "string" }
         }
       }
     },
     "facadeSegment": {
       "type": "object",
       "additionalProperties": false,
+      "description": "A facade segment. It is blind when daylightCapable is false or its id is listed in nonDaylightEdges. Blind segments must be axis-aligned (otherwise ignored with warning input.facade_segment_diagonal).",
       "properties": {
-        "id": {
-          "type": "string"
-        },
-        "start": {
-          "$ref": "#/$defs/point"
-        },
-        "end": {
-          "$ref": "#/$defs/point"
-        },
-        "daylightCapable": {
-          "type": "boolean"
-        }
+        "id": { "type": "string" },
+        "start": { "$ref": "#/$defs/point" },
+        "end": { "$ref": "#/$defs/point" },
+        "daylightCapable": { "type": "boolean", "default": true }
       }
     },
     "program": {
@@ -238,36 +179,15 @@
       "properties": {
         "targetUnitTypes": {
           "type": "array",
-          "items": {
-            "$ref": "#/$defs/unitTypeTarget"
-          }
+          "description": "Unit mix for multi_unit plans. Missing, empty or without a known type: default mix studio 0.3 / one_bed 0.4 / two_bed 0.3. In single_dwelling mode the first entry's type gives the bedroom count when program.dwelling.bedrooms is missing.",
+          "items": { "$ref": "#/$defs/unitTypeTarget" }
         },
         "roomTypes": {
           "type": "array",
-          "items": {
-            "$ref": "#/$defs/roomTypeRule"
-          }
+          "description": "Overrides of the default per-room-type dimensional rules.",
+          "items": { "$ref": "#/$defs/roomTypeRule" }
         },
-        "dwelling": {
-          "$ref": "#/$defs/dwellingProgram"
-        }
-      }
-    },
-    "dwellingProgram": {
-      "type": "object",
-      "additionalProperties": false,
-      "description": "Explicit room counts for a single_dwelling layout. Bedrooms = -1 derives the count from the unit type; Bathrooms/Kitchens/Livings = 0 mean one; the rest default to none. Every count is clamped to what the plate can host.",
-      "properties": {
-        "bedrooms": { "type": "integer", "minimum": -1, "maximum": 4 },
-        "bathrooms": { "type": "integer", "minimum": 0, "maximum": 4 },
-        "kitchens": { "type": "integer", "minimum": 0, "maximum": 4 },
-        "livings": { "type": "integer", "minimum": 0, "maximum": 3 },
-        "study": { "type": "integer", "minimum": 0, "maximum": 2 },
-        "dining": { "type": "integer", "minimum": 0, "maximum": 2 },
-        "store": { "type": "integer", "minimum": 0, "maximum": 2 },
-        "utility": { "type": "integer", "minimum": 0, "maximum": 2 },
-        "pooja": { "type": "integer", "minimum": 0, "maximum": 2 },
-        "balcony": { "type": "integer", "minimum": 0, "maximum": 4 }
+        "dwelling": { "$ref": "#/$defs/dwellingProgram" }
       }
     },
     "unitTypeTarget": {
@@ -276,36 +196,16 @@
       "properties": {
         "type": {
           "type": "string",
-          "minLength": 1
+          "enum": ["studio", "one_bed", "two_bed", "three_bed", "four_bed"],
+          "description": "Trimmed and lower-cased by the reader. Unknown types are ignored with a warning (input.unit_type_unknown)."
         },
-        "minArea": {
-          "type": "number",
-          "minimum": 0.000001
-        },
-        "maxArea": {
-          "type": "number",
-          "minimum": 0.000001
-        },
-        "targetCount": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "targetRatio": {
-          "type": "number",
-          "minimum": 0
-        },
-        "weight": {
-          "type": "number",
-          "minimum": 0
-        },
-        "targetArea": {
-          "type": "number",
-          "minimum": 0
-        },
-        "minFacadeWidth": {
-          "type": "number",
-          "minimum": 0
-        }
+        "minArea": { "type": "number", "minimum": 0, "description": "Area in project units². Defaults (m²): studio 25, one_bed 40, two_bed 60, three_bed 80, four_bed 100. If maxArea < minArea the two are swapped (warning input.unit_area_range)." },
+        "maxArea": { "type": "number", "minimum": 0, "description": "Area in project units². Defaults (m²): studio 45, one_bed 65, two_bed 90, three_bed 115, four_bed 140." },
+        "targetCount": { "type": "integer", "description": "Exact count wanted; only values > 0 are used." },
+        "targetRatio": { "type": "number", "minimum": 0, "description": "Share of the mix; falls back to weight, then 1. Ratios are normalised to sum 1; negative values count as 0." },
+        "weight": { "type": "number", "minimum": 0, "description": "Used as the ratio when targetRatio is missing." },
+        "targetArea": { "deprecated": true, "type": "number", "description": "Not read by v3; the target area is the midpoint of minArea and maxArea." },
+        "minFacadeWidth": { "deprecated": true, "type": "number", "description": "Not read by v3." }
       }
     },
     "roomTypeRule": {
@@ -313,157 +213,89 @@
       "additionalProperties": false,
       "properties": {
         "type": {
-          "type": "string"
+          "type": "string",
+          "enum": ["living", "bedroom", "kitchen", "dining", "bathroom", "wc", "hall", "storage", "study", "utility", "pooja", "balcony", "shaft", "foyer", "entry", "bath", "store", "additional_room"],
+          "description": "Room type (case-insensitive in the reader). Synonyms: foyer/entry = hall, bath = bathroom, store = storage, additional_room = study. Unknown types and the circulation types corridor/lobby are ignored with a warning (input.room_type_unknown)."
         },
-        "minArea": {
-          "type": "number",
-          "minimum": 0
-        },
-        "maxArea": {
-          "type": "number",
-          "minimum": 0
-        },
-        "minWidth": {
-          "type": "number",
-          "minimum": 0
-        },
-        "minDepth": {
-          "type": "number",
-          "minimum": 0
-        },
-        "maxAspect": {
-          "type": "number",
-          "minimum": 0
-        },
-        "requiresDaylight": {
-          "type": "boolean"
-        },
-        "isWet": {
-          "type": "boolean"
-        }
+        "minArea": { "type": "number", "minimum": 0, "description": "Hard minimum area in project units² (also raises the preferred minimum). 0 or missing keeps the default." },
+        "maxArea": { "type": "number", "minimum": 0, "description": "Preferred maximum area in project units² (never below the preferred minimum)." },
+        "minWidth": { "type": "number", "minimum": 0, "description": "Minimum clear width in project units. The larger of minWidth and minDepth is used; 0 or missing keeps the default." },
+        "minDepth": { "type": "number", "minimum": 0, "description": "See minWidth." },
+        "maxAspect": { "type": "number", "description": "Maximum long/short side ratio; used only when >= 1." },
+        "requiresDaylight": { "type": "boolean" },
+        "isWet": { "type": "boolean" }
+      }
+    },
+    "dwellingProgram": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Explicit room counts for generationSettings.layoutMode 'single_dwelling' (ignored in multi_unit mode). Counts outside the ranges noted are clamped by the generator.",
+      "properties": {
+        "bedrooms": { "type": "integer", "description": "Clamped to 0-6. Missing or negative: derived from the first targetUnitTypes entry, else 1." },
+        "bathrooms": { "type": "integer", "description": "Clamped to 1-4. Default 2 with 3 or more bedrooms, else 1." },
+        "kitchens": { "type": "integer", "default": 1, "description": "Clamped to 1-2." },
+        "livings": { "type": "integer", "default": 1, "description": "Clamped to 1-3." },
+        "study": { "type": "integer", "default": 0, "description": "Clamped to 0-3." },
+        "dining": { "type": "integer", "default": 0, "description": "Clamped to 0-1." },
+        "store": { "type": "integer", "default": 0, "description": "Clamped to 0-3." },
+        "utility": { "type": "integer", "default": 0, "description": "Clamped to 0-2." },
+        "pooja": { "type": "integer", "default": 0, "description": "Clamped to 0-2." },
+        "balcony": { "type": "integer", "default": 0, "description": "Clamped to 0-1." }
       }
     },
     "rules": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "minCorridorWidth": {
-          "type": "number",
-          "minimum": 0.000001
-        },
-        "minRoomWidth": {
-          "type": "number",
-          "minimum": 0.000001
-        },
-        "minRoomDepth": {
-          "type": "number",
-          "minimum": 0.000001
-        },
-        "doorWidth": {
-          "type": "number",
-          "minimum": 0.000001
-        },
-        "wetRoomAdjacencyPreferred": {
-          "type": "boolean"
-        },
-        "requireDaylightForBedrooms": {
-          "type": "boolean"
-        },
-        "requireDaylightForLiving": {
-          "type": "boolean"
-        },
-        "minUnitArea": {
-          "type": "number",
-          "minimum": 0.000001
-        },
-        "gridModule": {
-          "type": "number",
-          "minimum": 0
-        },
-        "applyFurnitureMinimums": {
-          "type": "boolean"
-        },
-        "corridorSpine": {
-          "type": "boolean"
-        },
-        "driftToMargin": {
-          "type": "boolean"
-        },
-        "usePortfolioPriors": {
-          "type": "boolean"
-        }
+        "minCorridorWidth": { "type": "number", "description": "Corridor width in project units. Default 1.8 m; clamped to 0.9-4.0 m (warning input.value_clamped)." },
+        "minRoomWidth": { "type": "number", "minimum": 0, "description": "Project units. The larger of minRoomWidth and minRoomDepth raises the minimum width of living rooms, bedrooms, studies and dining rooms." },
+        "minRoomDepth": { "type": "number", "minimum": 0, "description": "See minRoomWidth." },
+        "doorWidth": { "type": "number", "description": "Door leaf width in project units. Default 0.9 m; clamped to 0.7-1.5 m (warning input.value_clamped)." },
+        "wetRoomAdjacencyPreferred": { "type": "boolean", "default": true },
+        "requireDaylightForBedrooms": { "type": "boolean", "default": true },
+        "requireDaylightForLiving": { "type": "boolean", "default": true },
+        "minUnitArea": { "type": "number", "minimum": 0, "description": "Smallest allowed unit in project units². Default 0; negative counts as 0." },
+        "gridModule": { "type": "number", "description": "Planning grid for corridor positions in project units. Default 0.1 m; clamped to 0.05-1.25 m (warning input.value_clamped)." },
+        "applyFurnitureMinimums": { "type": "boolean", "default": true, "description": "false lowers the bedroom minimum width to at most 2.4 m." },
+        "corridorSpine": { "deprecated": true, "type": "boolean", "description": "Not used by v3 (the generator plans corridors itself); reported as info input.option_ignored." },
+        "driftToMargin": { "deprecated": true, "type": "boolean", "description": "Not used by v3; reported as info input.option_ignored." },
+        "usePortfolioPriors": { "deprecated": true, "type": "boolean", "description": "Not used by v3; reported as info input.option_ignored." }
+      }
+    },
+    "scoringWeights": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Weights of the plan score terms. Negative values count as 0 and the weights are normalised to sum 1.",
+      "properties": {
+        "efficiency": { "type": "number", "minimum": 0, "default": 0.25 },
+        "netGrossRatio": { "type": "number", "minimum": 0, "default": 0.15 },
+        "unitMixMatch": { "type": "number", "minimum": 0, "default": 0.2 },
+        "unitQuality": { "type": "number", "minimum": 0, "default": 0.3 },
+        "daylight": { "type": "number", "minimum": 0, "default": 0.1 }
       }
     },
     "generationSettings": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "variantCount": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 20
-        },
-        "timeLimitMilliseconds": {
-          "type": "integer",
-          "minimum": 1
-        },
+        "variantCount": { "type": "integer", "default": 4, "description": "Number of ranked variants returned; clamped to 1-20." },
+        "timeLimitMilliseconds": { "deprecated": true, "type": "integer", "description": "Not read by v3 (generation is deterministic and not time-boxed)." },
         "strictness": {
           "type": "string",
-          "enum": [
-            "relaxed",
-            "balanced",
-            "strict"
-          ]
+          "enum": ["relaxed", "balanced", "strict"],
+          "default": "balanced",
+          "description": "Case-insensitive in the reader; any other value silently means 'balanced'."
         },
-        "weightedVariation": {
-          "type": "boolean"
-        },
+        "weightedVariation": { "deprecated": true, "type": "boolean", "description": "Not read by v3." },
         "layoutMode": {
           "type": "string",
-          "enum": [
-            "multi_unit",
-            "single_dwelling",
-            "staedtebau_v2"
-          ]
+          "enum": ["multi_unit", "single_dwelling", "staedtebau_v2"],
+          "default": "multi_unit",
+          "description": "Trimmed and case-insensitive in the reader. 'single_dwelling' plans one home from program.dwelling. 'staedtebau_v2' was removed in v3 and is generated as multi_unit (warning input.mode_removed). Any other value is an error (input.layout_mode)."
         },
-        "scoringWeights": {
-          "type": "object",
-          "additionalProperties": {
-            "type": "number",
-            "minimum": 0
-          }
-        },
-        "recommendVariant": {
-          "type": "boolean"
-        },
-        "critiqueVariants": {
-          "type": "boolean"
-        }
-      }
-    },
-    "staedtebau": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "facadeGrid": { "type": "number", "exclusiveMinimum": 0 },
-        "facadeThickness": { "type": "number", "exclusiveMinimum": 0 },
-        "axisX": { "type": ["number", "null"] },
-        "northMix": { "type": "string" },
-        "southMix": { "type": "string" },
-        "corridorWidth": { "type": "number", "exclusiveMinimum": 0 },
-        "corridorAfterBathroom": { "type": "number", "exclusiveMinimum": 0 },
-        "corridorEndOverride": { "type": ["number", "null"], "minimum": 0 },
-        "corridorWallThickness": { "type": "number", "exclusiveMinimum": 0 },
-        "partyWallThickness": { "type": "number", "exclusiveMinimum": 0 },
-        "bathroomWidth": { "type": "number", "exclusiveMinimum": 0 },
-        "bathroomDepth": { "type": "number", "exclusiveMinimum": 0 },
-        "bathroomCorridorOffset": { "type": "number", "exclusiveMinimum": 0 },
-        "accessibleBathroomWidth": { "type": "number", "exclusiveMinimum": 0 },
-        "accessibleBathroomDepth": { "type": "number", "exclusiveMinimum": 0 },
-        "accessibleMovement": { "type": "number", "exclusiveMinimum": 0 },
-        "kitchenWidth": { "type": "number", "exclusiveMinimum": 0 },
-        "kitchenDepth": { "type": "number", "exclusiveMinimum": 0 },
-        "minBandDepth": { "type": "number", "exclusiveMinimum": 0 }
+        "scoringWeights": { "$ref": "#/$defs/scoringWeights" },
+        "recommendVariant": { "deprecated": true, "type": "boolean", "description": "Not read by v3; the output always reports bestVariantId." },
+        "critiqueVariants": { "deprecated": true, "type": "boolean", "description": "Not read by v3." }
       }
     }
   }

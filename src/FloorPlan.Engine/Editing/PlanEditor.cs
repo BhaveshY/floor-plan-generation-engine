@@ -100,6 +100,7 @@ public static class PlanEditor
                 "resize_window" => ResizeWindow(plan, command),
                 "remove_window" => RemoveWindow(plan, command),
                 "set_unit_type" => SetUnitType(plan, command),
+                "revalidate" => (plan, "Plan checked."),
                 _ => throw new EditException($"Unknown edit '{command.Op}'."),
             };
 
@@ -301,7 +302,8 @@ public static class PlanEditor
 
         List<Space> spaces = plan.Spaces.Select(s => s.Id == room.Id ? first : s).Append(second).ToList();
         List<Unit> units = plan.Units.Select(u => u.Id == room.UnitId ? u with { RoomIds = u.RoomIds.Append(newId).ToList() } : u).ToList();
-        return (plan with { Spaces = spaces, Units = units, Doors = doors, Windows = windows }, $"{room.Name} split; the new {newType.Name()} is {newId}.");
+        Plan split = Rehost(plan with { Spaces = spaces, Units = units, Doors = doors, Windows = windows }, out _);
+        return (EnsureWindows(split, new[] { room.Id, newId }), $"{room.Name} split; the new {newType.Name()} is {newId}.");
     }
 
     private static (Plan, string) MergeRooms(Plan plan, EditCommand c)
@@ -335,7 +337,7 @@ public static class PlanEditor
         }
 
         List<Space> spaces = plan.Spaces.Select(s => s.Id == room.Id ? s with { Type = type, Name = type.Label() } : s).ToList();
-        return (plan with { Spaces = spaces }, $"{room.Name} is now a {type.Name()}.");
+        return (EnsureWindows(plan with { Spaces = spaces }, new[] { room.Id }), $"{room.Name} is now a {type.Label()}.");
     }
 
     private static (Plan, string) SetUnitType(Plan plan, EditCommand c)
@@ -441,11 +443,7 @@ public static class PlanEditor
         Host host = NearestHost(plan, x, y, h => (c.FromSpace is null || h.A == c.FromSpace || h.B == c.FromSpace) && (c.ToSpace is null || h.A == c.ToSpace || h.B == c.ToSpace))
             ?? throw new EditException("No wall between two spaces near that point.");
         long width = c.Width is double w ? SnapMm(w) : brief.DoorWidth;
-        Door door = Fit(new Door(UniqueDoorId(plan), host.A, host.B, host.Edge.Axis, host.Edge.At, host.Edge.Axis == Axis.X ? x : y, width, KindFor(plan, host.A, host.B)), host.Edge);
-        if (plan.Doors.Any(d => d.Axis == door.Axis && d.At == door.At && d.Span.Overlap(door.Span) > 0))
-        {
-            throw new EditException("Another door is already there.");
-        }
+        Door door = Fit(new Door(UniqueDoorId(plan), host.A, host.B, host.Edge.Axis, host.Edge.At, host.Edge.Axis == Axis.X ? x : y, width, KindFor(plan, host.A, host.B)), host.Edge, plan.Doors);
 
         return (plan with { Doors = plan.Doors.Append(door).ToList() }, $"Door added between {NameOf(plan, host.A)} and {NameOf(plan, host.B)}.");
     }
@@ -460,7 +458,7 @@ public static class PlanEditor
         Door moved = samePair
             ? door with { Axis = host.Edge.Axis, At = host.Edge.At, Center = host.Edge.Axis == Axis.X ? x : y }
             : door with { From = host.A, To = host.B, Axis = host.Edge.Axis, At = host.Edge.At, Center = host.Edge.Axis == Axis.X ? x : y, Kind = door.Kind == DoorKind.Opening ? DoorKind.Opening : KindFor(plan, host.A, host.B) };
-        moved = Fit(moved, host.Edge);
+        moved = Fit(moved, host.Edge, without.Doors);
         string message = samePair ? "Door moved." : $"Door now connects {NameOf(plan, host.A)} and {NameOf(plan, host.B)}.";
         return (plan with { Doors = plan.Doors.Select(d => d.Id == door.Id ? moved : d).ToList() }, message);
     }
@@ -470,7 +468,7 @@ public static class PlanEditor
         Door door = DoorOf(plan, c.DoorId);
         long width = SnapMm(Required(c.Width, "width"));
         Segment edge = SharedEdge(plan, door.From, door.To, door) ?? throw new EditException("The door's wall no longer exists.");
-        Door resized = Fit(door with { Width = width }, edge);
+        Door resized = Fit(door with { Width = width }, edge, plan.Doors);
         return (plan with { Doors = plan.Doors.Select(d => d.Id == door.Id ? resized : d).ToList() }, $"Door is {resized.Width / 1000.0:0.00} m wide.");
     }
 
@@ -494,7 +492,7 @@ public static class PlanEditor
         Door changed = (c.Kind ?? string.Empty).ToLowerInvariant() switch
         {
             "opening" => door with { Kind = DoorKind.Opening, Center = edge.Lo + (edge.Length / 2), Width = edge.Length },
-            "door" => Fit(door with { Kind = KindFor(plan, door.From, door.To), Width = brief.DoorWidth }, edge),
+            "door" => Fit(door with { Kind = KindFor(plan, door.From, door.To), Width = brief.DoorWidth }, edge, plan.Doors),
             _ => throw new EditException("kind must be door or opening."),
         };
         return (plan with { Doors = plan.Doors.Select(d => d.Id == door.Id ? changed : d).ToList() }, changed.Kind == DoorKind.Opening ? "The wall is now open." : "The opening is now a door.");
@@ -507,7 +505,7 @@ public static class PlanEditor
     }
 
     /// <summary>Clamps a door onto an edge (shrinking it if the edge is short).</summary>
-    private static Door Fit(Door door, Segment edge)
+    private static Door Fit(Door door, Segment edge, IEnumerable<Door>? others = null)
     {
         if (door.Kind == DoorKind.Opening)
         {
@@ -521,7 +519,43 @@ public static class PlanEditor
             throw new EditException($"The wall is only {edge.Length / 1000.0:0.00} m long; a door needs at least 0.65 m.");
         }
 
-        return door with { Axis = edge.Axis, At = edge.At, Width = width, Center = Openings.ClampCenter(edge, width, door.Center) };
+        Door fitted = door with { Axis = edge.Axis, At = edge.At, Width = width, Center = Openings.ClampCenter(edge, width, door.Center) };
+        return others is null ? fitted : Dodge(fitted, edge, others);
+    }
+
+    /// <summary>Slides a door along its wall to the nearest place that does not overlap another door.</summary>
+    private static Door Dodge(Door door, Segment edge, IEnumerable<Door> others)
+    {
+        const long Gap = 100;
+        List<Interval> blocked = others
+            .Where(o => o.Id != door.Id && o.Axis == door.Axis && o.At == door.At && o.Span.Hi + Gap > edge.Lo && o.Span.Lo - Gap < edge.Hi)
+            .Select(o => new Interval(o.Span.Lo - Gap, o.Span.Hi + Gap))
+            .ToList();
+        if (blocked.Count == 0 || !blocked.Any(b => b.Hi > door.Span.Lo && b.Lo < door.Span.Hi))
+        {
+            return door;
+        }
+
+        long best = long.MaxValue;
+        long? center = null;
+        foreach (Interval free in Intervals.Subtract(new[] { new Interval(edge.Lo, edge.Hi) }, Intervals.Union(blocked)))
+        {
+            if (free.Length < door.Width)
+            {
+                continue;
+            }
+
+            long c = Math.Clamp(door.Center, free.Lo + (door.Width / 2), free.Hi - (door.Width - (door.Width / 2)));
+            if (Math.Abs(c - door.Center) < best)
+            {
+                best = Math.Abs(c - door.Center);
+                center = c;
+            }
+        }
+
+        return center is long value
+            ? door with { Center = value }
+            : throw new EditException("There is no free space for another door on that wall.");
     }
 
     private static Segment? SharedEdge(Plan plan, string a, string b, Door? near = null)
@@ -599,6 +633,33 @@ public static class PlanEditor
         return window with { Axis = piece.Axis, At = piece.At, Width = width, Center = center };
     }
 
+    /// <summary>Gives each listed room that takes windows and reaches the facade a window if it has none.</summary>
+    private static Plan EnsureWindows(Plan plan, IEnumerable<string> roomIds)
+    {
+        List<Window> windows = plan.Windows.ToList();
+        foreach (string id in roomIds)
+        {
+            Space? room = plan.Space(id);
+            if (room is null || !Openings.TakesWindows(room.Type) || windows.Any(w => w.SpaceId == id))
+            {
+                continue;
+            }
+
+            Segment? piece = room.Rect.Edges().SelectMany(e => plan.Site.DaylightPieces(e.Edge)).OrderByDescending(p => p.Length).Cast<Segment?>().FirstOrDefault();
+            long width = piece is Segment p ? Openings.WindowWidth(room.Type, p.Length) : 0;
+            if (piece is Segment q && width > 0)
+            {
+                Window window = new(UniqueWindowId(plan with { Windows = windows }), id, q.Axis, q.At, q.Lo + (q.Length / 2), width);
+                if (!plan.Doors.Any(d => d.Axis == window.Axis && d.At == window.At && d.Span.Overlap(window.Span) > 0))
+                {
+                    windows.Add(window);
+                }
+            }
+        }
+
+        return plan with { Windows = windows };
+    }
+
     // ----------------------------------------------------------------------------------------------
     // Re-hosting after geometry changes
     // ----------------------------------------------------------------------------------------------
@@ -631,7 +692,7 @@ public static class PlanEditor
 
             try
             {
-                Door fitted = candidate.Kind == DoorKind.Opening ? candidate with { Center = e.Lo + (e.Length / 2), Width = e.Length } : Fit(candidate, e);
+                Door fitted = candidate.Kind == DoorKind.Opening ? candidate with { Center = e.Lo + (e.Length / 2), Width = e.Length } : Fit(candidate, e, doors);
                 doors.Add(fitted);
                 if (!onSameLine)
                 {
