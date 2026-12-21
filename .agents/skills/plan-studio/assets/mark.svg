@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" fill="none">
+  <title>Plan Studio by EBA</title>
+  <rect width="64" height="64" rx="13" fill="#fa6400"/>
+  <path d="M25 51H13V13H51V51H37M13 33H25M37 33H51M33 13V25" stroke="white" stroke-width="5"/>
+  <path d="M37 51V40M25 51a11.5 11.5 0 0 1 11.5-11.5" stroke="white" stroke-width="2"/>
+</svg>

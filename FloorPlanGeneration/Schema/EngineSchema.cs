@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Reflection;
 using System.Text.Json.Serialization;
 using FloorPlanGeneration.Geometry;
 using FloorPlanGeneration.Topology;
@@ -81,7 +82,7 @@ namespace FloorPlanGeneration.Schema
         public ProjectInfo()
         {
             Id = "project";
-            Name = "Floor Plan Generation Project";
+            Name = "Untitled plan";
             Units = "m";
             Tolerance = 0.01;
             Seed = 1;
@@ -564,11 +565,13 @@ namespace FloorPlanGeneration.Schema
     public sealed class EngineMetadata
     {
         public const string CurrentSchemaVersion = "1.3";
+        public static string ProductName { get; } = typeof(EngineMetadata).Assembly.GetCustomAttribute<AssemblyProductAttribute>().Product;
+        public static string ProductVersion { get; } = typeof(EngineMetadata).Assembly.GetName().Version.ToString(3);
 
         public EngineMetadata()
         {
             SchemaVersion = CurrentSchemaVersion;
-            EngineVersion = "0.1.0";
+            EngineVersion = ProductVersion;
             ProjectUnits = "m";
             Tolerance = 0.01;
             Seed = 1;

@@ -1,6 +1,6 @@
 # Product Vision Mockups
 
-Generated concept images for the final Floor Plan Engine web app direction.
+Early concept images for Plan Studio by EBA. The current [interactive example](https://bhaveshy.github.io/plan-studio-by-eba/) shows the shipped drawing viewer.
 
 - `floor-engine-final-workbench.png` - complete desktop planning workbench.
 - `floor-engine-guided-setup.png` - nontechnical guided setup flow.

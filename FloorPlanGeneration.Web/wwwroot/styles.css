@@ -323,20 +323,6 @@ h3 {
   min-width: 230px;
 }
 
-.mark {
-  width: 30px;
-  height: 30px;
-  border-radius: 8px;
-  background: linear-gradient(150deg, var(--teal), var(--teal-deep));
-  color: #fff;
-  display: grid;
-  place-items: center;
-  font-size: 10.5px;
-  font-weight: var(--fw-heavy);
-  letter-spacing: 0.02em;
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14);
-}
-
 .brand p,
 .panel-head p {
   margin-top: 5px;

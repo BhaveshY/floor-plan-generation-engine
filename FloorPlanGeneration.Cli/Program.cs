@@ -13,8 +13,8 @@ namespace FloorPlanGeneration.Cli
 {
     public static class CliApplication
     {
-        private const string Usage =
-            "Usage: FloorPlanGeneration.Cli [--input path|--sample name] [--output path] [--seed n] " +
+        private static readonly string Usage =
+            $"{EngineMetadata.ProductName} {EngineMetadata.ProductVersion}\nUsage: floorplan-gen [--input path|--sample name] [--output path] [--seed n] " +
             "[--variants n] [--validate-only] [--summary] [--fail-on-partial] " +
             "[--bundle new-folder|--export ifc|dxf|model|svg] [--variant-id id] [--level B/03] [--move room.side=metres|--apply-floor path] " +
             "[--priority access|family-access|daylight|usable-area|furniture|privacy|services|simplicity|circulation|balanced] " +
@@ -759,7 +759,8 @@ namespace FloorPlanGeneration.Cli
             return new
             {
                 name = "floorplan-gen",
-                version = "0.2.0",
+                product = EngineMetadata.ProductName,
+                version = EngineMetadata.ProductVersion,
                 contract = "JSON-in/JSON-out floor plan generation CLI for AI agents and scripts.",
                 stdout = "JSON by default. --bundle returns one JSON report. --export emits the selected file. --summary uses stderr.",
                 stdin = "Omit --input and --sample to read an EngineInput, plan-studio-floor-2.0, saved design or plan-studio-site-1.0.",
@@ -873,9 +874,9 @@ namespace FloorPlanGeneration.Cli
                 schemas = new
                 {
                     floor = "--print-floor-schema", site = "--print-site-schema", office = "--print-office-schema", request = "--print-request-schema",
-                    input = "https://bhaveshy.github.io/floor-plan-generation-engine/schemas/1.3/floor-plan-engine-input.schema.json",
-                    output = "https://bhaveshy.github.io/floor-plan-generation-engine/schemas/1.3/floor-plan-engine-output.schema.json",
-                    model = "https://bhaveshy.github.io/floor-plan-generation-engine/schemas/1.3/building-model.schema.json"
+                    input = "https://bhaveshy.github.io/plan-studio-by-eba/schemas/1.3/floor-plan-engine-input.schema.json",
+                    output = "https://bhaveshy.github.io/plan-studio-by-eba/schemas/1.3/floor-plan-engine-output.schema.json",
+                    model = "https://bhaveshy.github.io/plan-studio-by-eba/schemas/1.3/building-model.schema.json"
                 },
                 exitCodes = new[]
                 {

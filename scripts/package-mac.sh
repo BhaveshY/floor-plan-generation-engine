@@ -44,9 +44,10 @@ cp scripts/start-studio.command "$folder/Start Studio.command"
 cp docs/plan-handoff.md "$folder/Read me.md"
 cp THIRD-PARTY-NOTICES.md "$folder/"
 cp -R licenses "$folder/"
-mkdir -p "$folder/plan-studio/agents"
+mkdir -p "$folder/plan-studio/agents" "$folder/plan-studio/assets"
 cp .agents/skills/plan-studio/{SKILL.md,plan} "$folder/plan-studio/"
 cp .agents/skills/plan-studio/agents/openai.yaml "$folder/plan-studio/agents/"
+cp .agents/skills/plan-studio/assets/mark.svg "$folder/plan-studio/assets/"
 cp scripts/install-skill.command "$folder/Install skill.command"
 cat > "$folder/floorplan-gen" <<'LAUNCH'
 #!/usr/bin/env bash

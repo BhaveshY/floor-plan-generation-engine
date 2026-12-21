@@ -25,7 +25,7 @@ for root in "${CODEX_HOME:-$HOME/.codex}" "${CLAUDE_CONFIG_DIR:-$HOME/.claude}";
   else
     mkdir -p "$root/skills"
     ln -s "$skill" "$link"
-    echo "Linked Plan Studio in $root"
+    echo "Linked Plan Studio by EBA in $root"
   fi
 done
 echo "Start a new chat and ask your agent to use Plan Studio."

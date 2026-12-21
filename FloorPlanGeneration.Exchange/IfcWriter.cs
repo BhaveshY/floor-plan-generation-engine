@@ -6,6 +6,7 @@ using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
 using FloorPlanGeneration.Geometry;
+using FloorPlanGeneration.Schema;
 
 namespace FloorPlanGeneration.Exchange;
 
@@ -91,12 +92,12 @@ internal sealed class IfcWriter(TextWriter step, string projectId)
     private string Begin(string name, out string siteAt)
     {
         step.Write("ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION(('ViewDefinition [CoordinationView_V2.0]'),'2;1');\n");
-        step.Write("FILE_NAME('floor-plan.ifc','1970-01-01T00:00:00',('EBA'),('EBA'),'Floor Plan Engine','EBA','');\n");
+        step.Write($"FILE_NAME('floor-plan.ifc','1970-01-01T00:00:00',('EBA'),('EBA'),'{EngineMetadata.ProductName}','EBA','');\n");
         step.Write("FILE_SCHEMA(('IFC2X3'));\nENDSEC;\nDATA;\n");
         string org = Add("IFCORGANIZATION($,'EBA',$,$,$)");
         string person = Add("IFCPERSON($,'Designer',$,$,$,$,$,$)");
         string user = Add($"IFCPERSONANDORGANIZATION({person},{org},$)");
-        string app = Add($"IFCAPPLICATION({org},'1.0','Floor Plan Engine','EBA')");
+        string app = Add($"IFCAPPLICATION({org},'{EngineMetadata.ProductVersion}','{EngineMetadata.ProductName}','PlanStudio')");
         _owner = Add($"IFCOWNERHISTORY({user},{app},$,.ADDED.,$,$,$,0)");
         _z = Add("IFCDIRECTION((0.,0.,1.))");
         _x = Add("IFCDIRECTION((1.,0.,0.))");

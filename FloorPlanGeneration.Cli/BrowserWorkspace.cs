@@ -17,6 +17,7 @@ public sealed record BrowserResult(int Status, string Json, Stream Archive = nul
 public static class BrowserWorkspace
 {
     public static string Html => Review.Template();
+    public static string Mark => Review.Asset("mark.svg");
     public static string Styles => Review.Asset("review.css");
     public static string Script => Review.Asset("review.js");
 

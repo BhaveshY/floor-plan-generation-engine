@@ -1,13 +1,14 @@
 <Project>
   <PropertyGroup>
-    <Version>0.2.0</Version>
-    <Authors>BhaveshY</Authors>
-    <Company>BhaveshY</Company>
-    <RepositoryUrl>https://github.com/BhaveshY/floor-plan-generation-engine</RepositoryUrl>
+    <Version>0.3.0</Version>
+    <Product>Plan Studio by EBA</Product>
+    <Authors>EBA</Authors>
+    <Company>EBA</Company>
+    <RepositoryUrl>https://github.com/BhaveshY/plan-studio-by-eba</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
-    <PackageProjectUrl>https://github.com/BhaveshY/floor-plan-generation-engine</PackageProjectUrl>
+    <PackageProjectUrl>https://github.com/BhaveshY/plan-studio-by-eba</PackageProjectUrl>
     <PackageReadmeFile>README.md</PackageReadmeFile>
-    <PackageTags>floor-plan;architecture;json;rhino;grasshopper</PackageTags>
+    <PackageTags>plan-studio;eba;floor-plan;architecture;agents;json;ifc;dxf;rhino;grasshopper</PackageTags>
     <ContinuousIntegrationBuild Condition="'$(GITHUB_ACTIONS)' == 'true' or '$(Configuration)' == 'Release'">true</ContinuousIntegrationBuild>
   </PropertyGroup>
 

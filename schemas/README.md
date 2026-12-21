@@ -1,6 +1,6 @@
-# Floor Plan Engine Schemas
+# Plan Studio by EBA · Schemas
 
-## Plan Studio
+## Agent inputs
 
 Use the packaged schemas with the same executable that generates each design. The CLI writes raw schemas to stdout. The local API also serves them under `/api/schemas/{kind}`.
 

@@ -770,7 +770,7 @@ namespace FloorPlanGeneration.Tests
                 manifest.RootElement.GetProperty("samples").EnumerateArray(),
                 sample => sample.GetProperty("name").GetString() == "rectangular-core");
             Assert.Equal(
-                "https://bhaveshy.github.io/floor-plan-generation-engine/schemas/1.3/floor-plan-engine-input.schema.json",
+                "https://bhaveshy.github.io/plan-studio-by-eba/schemas/1.3/floor-plan-engine-input.schema.json",
                 manifest.RootElement.GetProperty("schemas").GetProperty("input").GetString());
             Assert.Contains(
                 manifest.RootElement.GetProperty("automationNotes").EnumerateArray(),

@@ -1,6 +1,16 @@
 # Changelog
 
-## Unreleased
+## 0.3.0
+
+- Renamed the repository, skill display, drawing viewer and release packages to Plan Studio by EBA. The `$plan-studio` skill and existing launchers still work.
+- Wall moves in polygon apartments keep the original doors, passages and opening widths. An impossible move returns `move.access` with the required and remaining wall lengths before writing a revision.
+- Kept the offline viewer open when browsers open project and CAD files in a tab.
+- Added an interactive example generated from the same landing sample as the installed command.
+
+## 0.2.0
+
+- Released the local agent skill with a bundled runtime, offline drawing review, project revisions and IFC and DXF handoff.
+- Added polygon floor briefs and multi-building projects with shared floor types, protected geometry and explicit level selection.
 
 - Added the opt-in deterministic `staedtebau_v2` apartment-divider mode.
 - Added depth-aware 1Z/2Z/3Z module bounds, automatic and user-supplied mixes, capped allocation, and visible inner remainders.

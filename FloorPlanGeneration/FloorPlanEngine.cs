@@ -1670,7 +1670,7 @@ namespace FloorPlanGeneration
             if (input.GenerationSettings == null) input.GenerationSettings = new GenerationSettings();
             if (input.Project == null) input.Project = new ProjectInfo();
             if (string.IsNullOrWhiteSpace(input.Project.Id)) input.Project.Id = "project";
-            if (string.IsNullOrWhiteSpace(input.Project.Name)) input.Project.Name = "Floor Plan Generation Project";
+            if (string.IsNullOrWhiteSpace(input.Project.Name)) input.Project.Name = "Untitled plan";
             if (string.IsNullOrWhiteSpace(input.Project.Units)) input.Project.Units = "m";
             if (input.Project.Tolerance <= 0.0 || double.IsNaN(input.Project.Tolerance) || double.IsInfinity(input.Project.Tolerance))
             {

@@ -45,7 +45,7 @@ function restore(record, place) {
   state = record;
   data = state.data;
   blocks = data.buildings || [];
-  document.title = data.name + " · Plan Studio";
+  document.title = data.name + " · Plan Studio by EBA";
   $("title").textContent = data.name;
   $("undo").disabled = stack.length === 0;
   $("redo").disabled = future.length === 0;
@@ -715,17 +715,26 @@ function download(name, text, mime = "application/json") {
 }
 function relative(name) {
   const a = element("a");
+  linkFile(a,name);
+  a.click();
+}
+function linkFile(a,name) {
   a.href = name;
   a.download = name.split("/").at(-1);
-  a.click();
+  // Browsers can open adjacent file: URLs instead of downloading them. Never
+  // navigate away from the drawing and discard the user's pending changes.
+  if (location.protocol === "file:") {
+    a.target = "_blank";
+    a.rel = "noopener";
+  }
 }
 function updateFiles() {
   const base = block ? "plans/" + encodeURIComponent(type) + "/" : "";
   $("sheet").hidden = $("dxf").hidden = live || !drawing || !onFloor();
-  $("sheet").href = base + "print.svg";
-  $("dxf").href = base + "plan.dxf";
+  linkFile($("sheet"),base + "print.svg");
+  linkFile($("dxf"),base + "plan.dxf");
   $("ifc").hidden = live;
-  $("ifc").href = data.site ? "site.ifc" : "plan.ifc";
+  linkFile($("ifc"),data.site ? "site.ifc" : "plan.ifc");
   $("ifc").textContent = data.site ? "Whole site · IFC" : "Model · IFC";
   $("zip").hidden = !live;
 }

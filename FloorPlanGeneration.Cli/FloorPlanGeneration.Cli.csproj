@@ -7,7 +7,8 @@
     <AssemblyName>FloorPlanGeneration.Cli</AssemblyName>
     <RootNamespace>FloorPlanGeneration.Cli</RootNamespace>
     <PackageId>FloorPlanGeneration.Cli</PackageId>
-    <Description>Command-line JSON adapter for the Floor Plan Generation engine.</Description>
+    <Title>Plan Studio by EBA CLI</Title>
+    <Description>Generate, check and revise residential drawings with Plan Studio by EBA.</Description>
     <PackAsTool>true</PackAsTool>
     <ToolCommandName>floorplan-gen</ToolCommandName>
   </PropertyGroup>
@@ -18,6 +19,7 @@
   <ItemGroup>
     <PackageReference Include="IxMilia.Dxf" Version="0.8.4" />
     <PackageReference Include="Xbim.IO.MemoryModel" Version="6.1.605" />
+    <EmbeddedResource Include="..\.agents\skills\plan-studio\assets\mark.svg" LogicalName="mark.svg" />
     <EmbeddedResource Include="review.html" LogicalName="review.html" />
     <EmbeddedResource Include="review.js" LogicalName="review.js" />
     <EmbeddedResource Include="review.css" LogicalName="review.css" />

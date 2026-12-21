@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://bhaveshy.github.io/floor-plan-generation-engine/schemas/plan-studio-floor.schema.json",
+  "$id": "https://bhaveshy.github.io/plan-studio-by-eba/schemas/plan-studio-floor.schema.json",
   "title": "Plan Studio residential floor in local metres",
   "type": "object",
   "properties": {
@@ -128,6 +128,20 @@
       "required": ["id", "kind", "axis"],
       "additionalProperties": false
     },
+    "link": {
+      "description": "A retained door or passage in an edited apartment. At is its original centre in floor coordinates, in metres.",
+      "type": "object",
+      "properties": {
+        "id": {"type": "string", "maxLength": 189, "minLength": 1, "pattern": "^[a-zA-Z0-9_-]+$"},
+        "kind": {"enum": ["door", "passage"]},
+        "from": {"type": "string", "maxLength": 120, "minLength": 1, "pattern": "^[a-zA-Z0-9_-]+$"},
+        "to": {"type": "string", "maxLength": 120, "minLength": 1, "pattern": "^[a-zA-Z0-9_-]+$"},
+        "width": {"type": "number", "minimum": 0.5, "maximum": 6},
+        "at": {"$ref": "#/$defs/point"}
+      },
+      "required": ["id", "kind", "from", "to", "width", "at"],
+      "additionalProperties": false
+    },
     "bay": {
       "type": "object",
       "properties": {
@@ -137,8 +151,10 @@
         "type": {"enum": ["studio", "one_bed", "two_bed", "three_bed", "four_bed"]},
         "template": {"type": "string", "maxLength": 121, "minLength": 1},
         "rooms": {"type": "array", "items": {"$ref": "#/$defs/room"}, "minItems": 1, "maxItems": 80},
+        "links": {"type": "array", "items": {"$ref": "#/$defs/link"}, "minItems": 1, "maxItems": 256},
         "generated": {"type": "boolean"}
       },
+      "dependentRequired": {"links": ["entry", "rooms"]},
       "required": ["id", "type", "outline"],
       "additionalProperties": false,
       "not": {"required": ["template", "rooms"]}

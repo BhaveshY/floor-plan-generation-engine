@@ -1,6 +1,6 @@
-# Floor Plan Generation Engine
+# Plan Studio by EBA · Engine reference
 
-This document describes the floor plan generation engine added under `FloorPlanGeneration*`. The core is a dependency-light .NET library with CLI and local web adapters. It can be wrapped by Grasshopper/Rhino components without putting RhinoCommon into the engine itself.
+This document describes the residential layout engine in `FloorPlanGeneration*`. The core is a dependency-light .NET library with CLI and local web adapters. It can be wrapped by Grasshopper/Rhino components without putting RhinoCommon into the engine itself.
 
 ## Architecture
 

@@ -5,7 +5,7 @@
 ## Validation
 
 - [ ] `dotnet build FloorPlanGeneration.sln --configuration Release`
-- [ ] `dotnet test FloorPlanGeneration.sln --configuration Release`
+- [ ] Ran the relevant [end-to-end workflow](../docs/verification.md) and inspected its drawing and exports.
 - [ ] `dotnet pack FloorPlanGeneration.sln --configuration Release`
 
 ## Contract Impact

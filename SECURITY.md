@@ -1,8 +1,8 @@
-# Security Policy
+# Plan Studio by EBA · Security policy
 
 ## Supported Versions
 
-The current supported development line is `0.1.x`.
+Use the [latest published release](https://github.com/BhaveshY/plan-studio-by-eba/releases/latest) and check the package against its published SHA-256 digest.
 
 ## Reporting a Vulnerability
 

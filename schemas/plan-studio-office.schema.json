@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://bhaveshy.github.io/floor-plan-generation-engine/schemas/plan-studio-office.schema.json",
+  "$id": "https://bhaveshy.github.io/plan-studio-by-eba/schemas/plan-studio-office.schema.json",
   "title": "Plan Studio office limits and drawing conventions",
   "type": "object",
   "properties": {

@@ -26,10 +26,11 @@ internal static class Review
     {
         const string policy = "<meta http-equiv=\"Content-Security-Policy\" " +
             "content=\"default-src 'none'; img-src data:; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'\">";
-        string html = Asset("review.html");
+        string mark = "data:image/svg+xml;base64," + Convert.ToBase64String(Encoding.UTF8.GetBytes(Asset("mark.svg")));
+        string html = Asset("review.html").Replace("<!--MARK-->", mark);
         if (json == null) return html.Replace("<!--POLICY-->", "")
-            .Replace("<!--STYLE-->", "<link rel=\"stylesheet\" href=\"/api/studio/review.css?v=20261221-11\">")
-            .Replace("<!--APPLICATION-->", "<script src=\"/api/studio/review.js?v=20261221-11\"></script>");
+            .Replace("<!--STYLE-->", "<link rel=\"stylesheet\" href=\"/api/studio/review.css?v=20261221-13\">")
+            .Replace("<!--APPLICATION-->", "<script src=\"/api/studio/review.js?v=20261221-13\"></script>");
         return html.Replace("<!--POLICY-->", policy)
             .Replace("<!--STYLE-->", "<style>" + Asset("review.css") + "</style>")
             .Replace("<!--APPLICATION-->", "<script>" + Asset("review.js").Replace("/*PLAN_DATA*/null", json) + "</script>");

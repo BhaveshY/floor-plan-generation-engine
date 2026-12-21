@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://bhaveshy.github.io/floor-plan-generation-engine/schemas/1.3/building-model.schema.json",
+  "$id": "https://bhaveshy.github.io/plan-studio-by-eba/schemas/1.3/building-model.schema.json",
   "title": "Floor plan building model in metres",
   "type": "object",
   "additionalProperties": false,

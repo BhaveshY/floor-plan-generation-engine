@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Linq;
 using System.Text;
 using FloorPlanGeneration.Geometry;
+using FloorPlanGeneration.Schema;
 
 namespace FloorPlanGeneration.Exchange;
 
@@ -28,6 +29,7 @@ internal sealed class DxfWriter(BuildingModel model)
     public string Write()
     {
         Bounds2 bounds = new Polygon2("", model.Slab.Outer).Bounds();
+        Codes(999, EngineMetadata.ProductName + " " + EngineMetadata.ProductVersion);
         Codes(0, "SECTION", 2, "HEADER", 9, "$ACADVER", 1, "AC1015", 9, "$INSUNITS", 70, 6, 9, "$MEASUREMENT", 70, 1);
         Codes(9, "$EXTMIN", 10, bounds.MinX - 1.5, 20, bounds.MinY - 1.5, 30, 0);
         Codes(9, "$EXTMAX", 10, bounds.MaxX + 1.5, 20, bounds.MaxY + 1.5, 30, 0, 0, "ENDSEC");

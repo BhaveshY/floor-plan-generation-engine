@@ -165,7 +165,7 @@ namespace FloorPlanGeneration.Tests
             Assert.Equal(0, exitCode);
             using JsonDocument printed = JsonDocument.Parse(stdout.ToString());
             Assert.Equal(
-                "https://bhaveshy.github.io/floor-plan-generation-engine/schemas/1.3/floor-plan-engine-input.schema.json",
+                "https://bhaveshy.github.io/plan-studio-by-eba/schemas/1.3/floor-plan-engine-input.schema.json",
                 printed.RootElement.GetProperty("$id").GetString());
         }
 
@@ -183,7 +183,7 @@ namespace FloorPlanGeneration.Tests
             Assert.Equal(0, exitCode);
             using JsonDocument printed = JsonDocument.Parse(stdout.ToString());
             Assert.Equal(
-                "https://bhaveshy.github.io/floor-plan-generation-engine/schemas/1.3/floor-plan-engine-output.schema.json",
+                "https://bhaveshy.github.io/plan-studio-by-eba/schemas/1.3/floor-plan-engine-output.schema.json",
                 printed.RootElement.GetProperty("$id").GetString());
         }
 

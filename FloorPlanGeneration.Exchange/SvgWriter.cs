@@ -6,6 +6,7 @@ using System.Security;
 using System.Text;
 using System.Xml;
 using FloorPlanGeneration.Geometry;
+using FloorPlanGeneration.Schema;
 
 namespace FloorPlanGeneration.Exchange;
 
@@ -43,7 +44,7 @@ internal sealed partial class SvgWriter(BuildingModel model)
         int width = (int)Math.Max(1, Math.Round(px * ww / hh));
         string view = $"{N(-margin)} {N(-margin - 1.08 * scale)} {N(ww)} {N(hh)}";
         Add($"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{width}\" height=\"{px}\" viewBox=\"{view}\" role=\"img\">");
-        Add($"<title>{Safe(model.ProjectName)} · {Safe(model.VariantId)}</title>");
+        Add($"<title>{Safe(model.ProjectName)} · {Safe(model.VariantId)} · {Safe(EngineMetadata.ProductName)}</title>");
         Add($"<rect x=\"{N(-margin)}\" y=\"{N(-margin - 1.08 * scale)}\" width=\"{N(ww)}\" height=\"{N(hh)}\" fill=\"white\"/>");
         Add("<defs><pattern id=\"tile\" patternUnits=\"userSpaceOnUse\" width=\"0.36\" height=\"0.36\">" +
             "<path d=\"M0 .36V0H.36\" fill=\"none\" stroke=\"#cfd9da\" stroke-width=\".011\"/></pattern>");

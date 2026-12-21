@@ -1,10 +1,16 @@
-name: Publish Schemas
+name: Publish Plan Studio by EBA
 
 on:
   push:
     branches: [main]
     paths:
       - "schemas/**"
+      - "Directory.Build.props"
+      - "FloorPlanGeneration/**"
+      - "FloorPlanGeneration.Cli/**"
+      - "FloorPlanGeneration.Exchange/**"
+      - "samples/floor-plan-generation/landing-floor.json"
+      - ".agents/skills/plan-studio/assets/mark.svg"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
 
@@ -26,6 +32,25 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Generate the interactive example from the public landing sample
+        shell: bash
+        run: |
+          set -euo pipefail
+          dotnet build FloorPlanGeneration.Cli -c Release
+          dotnet FloorPlanGeneration.Cli/bin/Release/net8.0/FloorPlanGeneration.Cli.dll \
+            --sample landing --bundle public > "$RUNNER_TEMP/plan.json"
+          jq -e '.checksPassed and .units == 3 and (.rooms | add) == 20' "$RUNNER_TEMP/plan.json"
+          for file in index.html design.plan.json plan.svg print.svg plan.dxf plan.ifc; do
+            test -s "public/$file"
+          done
 
       - name: Configure Pages
         uses: actions/configure-pages@v6

@@ -1,9 +1,9 @@
-# Production-Readiness Goal — EBA Floor Plan Generator
+# Production-Readiness Goal — Plan Studio by EBA
 
 Date: 2026-07-03
 Status: **adopted goal** (supersedes the open items in `docs/roadmap.md`; folds in the
 2026-07-03 nine-area production audit, the P6 draft spec, and the deferred EBA-priors track).
-Owner: Bhavesh (EBA). Repo: `C:\Users\Bhavesh\floor-plan-generation-engine`, `main` = `f128b73`.
+Archived design brief for the legacy editor.
 
 ## The goal
 
@@ -270,7 +270,7 @@ first-wins dictionary, precedent `TopologyGraph.cs:877`).
   byte-compat for raw JSON — document which).
 - Single-dwelling: shipped sample (`two-bed-apartment-input.json` with program +
   grid + minimums), both sample tables, golden pin, Building/Apartment mode switch in
-  the studio, section in `docs/floor-plan-generation-engine.md`.
+  the studio, section in `docs/engine.md`.
 - Port studio parity to the Grasshopper adapter (dwelling program, rules, plate
   auto-sizing, AI intent pass-through); un-stale its comment; README parity claim true
   again.

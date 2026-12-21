@@ -28,7 +28,7 @@ set "shell=powershell.exe"
 where.exe pwsh.exe >nul 2>nul && set "shell=pwsh.exe"
 "%shell%" -NoProfile -NonInteractive -File "%~dp0install.ps1" -Here 1>&2
 if errorlevel 1 (
-  echo For a verified portable install, see https://github.com/BhaveshY/floor-plan-generation-engine/blob/main/INSTALL.md#windows-with-restricted-script-execution 1>&2
+  echo For a verified portable install, see https://github.com/BhaveshY/plan-studio-by-eba/blob/main/INSTALL.md#windows-with-restricted-script-execution 1>&2
   exit /b 1
 )
 

@@ -77,12 +77,13 @@ def package(arch, cache):
         shutil.copytree(ROOT / "licenses", project / "licenses")
         windows_text(project / "Plan handoff.md", (ROOT / "docs/plan-handoff.md").read_text(encoding="utf-8"))
         (skill / "agents").mkdir()
-        for item in ("SKILL.md", "agents/openai.yaml", "plan.cmd"):
+        (skill / "assets").mkdir()
+        for item in ("SKILL.md", "agents/openai.yaml", "assets/mark.svg", "plan.cmd"):
             windows_text(skill / item, (ROOT / SKILL / item).read_text(encoding="utf-8"))
         windows_text(project / "Start Studio.cmd", (ROOT / "scripts/start-studio.cmd").read_text(encoding="utf-8"))
         windows_text(project / "Read me.txt", (ROOT / "docs/windows.txt").read_text(encoding="utf-8"))
         windows_text(project / "AGENTS.md", (
-            "# Plan Studio\n\n"
+            "# Plan Studio by EBA\n\n"
             "For floor plans, read .agents/skills/plan-studio/SKILL.md. Run its plan.cmd from this project using native Windows PowerShell.\n"
             "Save each revision in a new project subfolder. Leave the bundled Example and toolkit intact.\n"
             "Show the sketch and link the offline index.html. Keep design.plan.json for follow-up edits.\n"

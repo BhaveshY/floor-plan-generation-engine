@@ -14,8 +14,9 @@ namespace FloorPlanGeneration.Cli;
 
 internal sealed record FixedZone(string Id, string Kind, List<Point2> Outline, Point2 Entry = null);
 internal sealed record WalkSpec(string Id, string Kind, List<Point2> Axis, double Width = 2, List<Point2> Outline = null);
+internal sealed record RoomLink(string Id, string Kind, string From, string To, double Width, Point2 At);
 internal sealed record BaySpec(string Id, string Type, List<Point2> Outline, Point2 Entry = null, string Template = null,
-    List<FixedZone> Rooms = null, bool Generated = false);
+    List<FixedZone> Rooms = null, bool Generated = false, List<RoomLink> Links = null);
 internal sealed record GridSpec(List<double> X = null, List<double> Y = null, double Module = 0, bool Required = false);
 internal sealed record AreaBand(double Min, double Max);
 internal sealed record BlindEdge(Point2 Start, Point2 End);
@@ -91,6 +92,11 @@ internal sealed class PolygonBrief
         {
             if (!Valid(bay?.Id) || bay.Rooms is { Count: > 80 } || bay.Template != null && bay.Rooms != null)
                 throw new PlanProblem("floor.bay", "Check bay IDs. Choose an approved type or specify rooms.", bay?.Id);
+            if (bay.Links is { } links && (bay.Rooms is not { Count: > 0 } || bay.Entry == null || links.Count is < 1 or > 256 ||
+                links.Any(l => l == null || !LibraryUnit.Key(l.Id, 189) || !LibraryUnit.Key(l.From) || !LibraryUnit.Key(l.To) || l.From == l.To ||
+                    l.Kind is not ("door" or "passage") || l.Width is < .5 or > 6 || !ValidPoint(l.At)) ||
+                links.Select(l => l.Id).Distinct().Count() != links.Count))
+                throw new PlanProblem("floor.links", "Check the saved doors and passages for this apartment.", bay.Id);
             _ = StudyRequest.AreaRange(bay.Type);
         }
         if (OpeningLocations is { Count: > 2048 } || OpeningLocations?.Any(p => !LibraryUnit.Key(p.Key) || !ValidPoint(p.Value)) == true)

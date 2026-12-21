@@ -1,4 +1,4 @@
-# Plan Studio
+# Plan Studio by EBA
 
 Describe the site and the decisions that matter to your agent. The agent turns that brief into geometry, checks alternatives and returns a drawing. All layout, measurement and export commands run locally. Your agent provider handles what you send in chat.
 
@@ -6,7 +6,7 @@ Describe the site and the decisions that matter to your agent. The agent turns t
 
 ## Start once
 
-- **Codex from a URL** — ask local Codex to install Plan Studio from https://github.com/BhaveshY/floor-plan-generation-engine following INSTALL.md. It installs the skill and engine for this user and returns an offline drawing.
+- **Codex from a URL** — ask local Codex to install Plan Studio by EBA from https://github.com/BhaveshY/plan-studio-by-eba following INSTALL.md. It installs the skill and engine for this user and returns an offline drawing.
 - **Windows ZIP** — extract the entire folder and open the inner **Plan Studio** folder containing **AGENTS.md** as a local Windows Codex project. Use native Windows PowerShell. The runtime is included. The starter drawing is in **Example\index.html**.
 - **Mac ZIP** — extract to a permanent location and open **Install skill.command** once. It links the bundled skill for Codex and Claude Code and preserves existing installations. The portable Mac build includes its runtime and is unsigned.
 - **Source checkout** — use the .NET 8 SDK. Open the checkout in Codex, or point an agent to `.agents/skills/plan-studio/SKILL.md`. On macOS or Linux, `./scripts/install-skill.command` builds and links the skill for other projects. Run it again after changing the source. Read-only installations use the last build.
@@ -18,6 +18,8 @@ Start a new chat. Use `$plan-studio` in Codex or `/plan-studio` in Claude Code w
 Open **index.html** offline. Choose a building, level and unit, then select a room. **Walks** shows routes from apartment doors to the nearest core door. A dashed rectangle shows a measured clear area in the selected room. Look for flagged rooms and small labels. Use **Measure** for an approximate two-point distance. Zoom in and drag to pan.
 
 Select a room, home or shared zone and use **Keep fixed**. To adjust a room, choose a wall or opening, check the arrow and enter centimetres. **Apply to** shows the affected storeys. **Save request** downloads a request tied to the exact saved project. Give the agent this request with its **design.plan.json** or paste **Copy request** into chat. An offline review never sends messages. It needs the rest of the folder for file downloads.
+
+A wall move keeps each apartment door and passage connected to the same rooms at the same width. If a move in a polygon apartment would remove that connection, `move.access` reports the opening, how much shared wall it needs and how much remains. Keep the saved original. A smaller move may fit. Only move a second partition when the design brief permits it.
 
 For immediate changes, start **Start Studio.command** on Mac or **Start Studio.cmd** on Windows. From source run `scripts/run-web.sh` or `scripts/run-web.ps1`. Open [local Studio](http://127.0.0.1:5127). Drop in a whole site, a floor or a JSON brief. **Apply changes** checks the queued geometry. Notes in **For your agent** remain for the agent to read. A failed operation keeps the current drawing. **Undo** and **Redo** move through this session. Use **Save → All files** to keep a complete revision before closing. The older single-floor editor remains at [index.html](http://127.0.0.1:5127/index.html).
 

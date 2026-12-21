@@ -40,7 +40,7 @@ internal sealed partial class PolygonSolver
                 rooms.Add(Space(room.Id, room.Kind, Region(room.Outline, room.Id), bay.Id, Label(room.Kind)));
             }
             NumberRooms(rooms);
-            return Connect(bay, rooms, spec.Entry);
+            return Connect(bay, rooms, spec.Entry, saved: spec.Links);
         }
         if (spec?.Template != null)
         {
@@ -240,8 +240,39 @@ internal sealed partial class PolygonSolver
         return rooms;
     }
 
+    private static OpeningPlan RetainLink(RoomLink link, List<PlanSpace> rooms)
+    {
+        PlanSpace a = rooms.Find(r => r.Id == link.From), b = rooms.Find(r => r.Id == link.To);
+        if (a == null || b == null) throw new PlanProblem("floor.links", "Use room IDs from this apartment.", link.Id);
+        double margin = link.Width / 2 + OpeningPlan.ReturnM;
+        List<Axis2> spans = Contact(a.Boundary, Geo.Sides(b.Boundary));
+        Axis2 host = spans.Where(s => s.Length >= 2 * margin - Geo.Eps)
+            .OrderBy(s => s.Nearest(link.At).DistanceTo(link.At)).FirstOrDefault();
+        if (host.A == null)
+        {
+            double available = spans.Count == 0 ? 0 : spans.Max(s => s.Length);
+            static string Label(PlanSpace room) => room.Kind == "living" ? "living room" : room.Label.ToLowerInvariant();
+            string pair = Label(a) + " and " + Label(b);
+            string reason = FormattableString.Invariant($"The direct opening between {pair} needs {2 * margin:0.###} m of shared wall. ") +
+                FormattableString.Invariant($"This edit leaves {available:0.###} m. Reduce the move or adjust the adjoining partition too.");
+            throw new PlanProblem("move.access", reason, link.Id)
+            {
+                Evidence = new
+                {
+                    link.From, link.To, openingM = Math.Round(link.Width, 6),
+                    requiredM = Math.Round(2 * margin, 6), availableM = Math.Round(available, 6)
+                }
+            };
+        }
+        // Carry the opening with the partition. If a T junction moves across it,
+        // recenter it within the same pair of rooms, without narrowing the opening.
+        Point2 at = host.Nearest(link.At);
+        if (!host.Contains(at, margin)) at = host.At(host.Length / 2);
+        return new OpeningPlan(link.Id, link.Kind, link.From, link.To, host, link.Width, at);
+    }
+
     private HomePlan Connect(PlanSpace bay, List<PlanSpace> rooms, Point2 entry, List<LibraryDoor> approved = null,
-        Dictionary<string, Point2> locations = null)
+        Dictionary<string, Point2> locations = null, List<RoomLink> saved = null)
     {
         if (rooms.Count(r => r.Kind == "bedroom") != Beds(bay.Kind) || !rooms.Any(r => r.Kind is "living" or "living_sleeping") ||
             !rooms.Any(r => r.Kind == "bathroom") || !rooms.Any(r => r.Kind == "kitchen"))
@@ -275,6 +306,13 @@ internal sealed partial class PolygonSolver
         if (first == null) throw new PlanProblem("floor.entrance", "Provide an entrance to a shared living area or hall.", bay.Id);
         cuts.Add(new("door-" + bay.Id, "door", hall.Id, first.Id, edge, door, entry));
         HashSet<string> reached = new() { first.Id };
+        if (saved != null)
+        {
+            string id = "door-" + bay.Id;
+            if (!saved.Any(l => l.Id == id && l.Kind == "door" && l.From == hall.Id && l.To == first.Id && Math.Abs(l.Width - door) < Geo.Eps))
+                throw new PlanProblem("move.access", "Keep the original entrance connected to the same room and hall.", id);
+            foreach (RoomLink link in saved.Where(l => l.Id != id)) cuts.Add(RetainLink(link, rooms));
+        }
         if (approved != null)
         {
             foreach (LibraryDoor item in approved.Where(d => d.A != "@" && d.B != "@"))
@@ -285,6 +323,9 @@ internal sealed partial class PolygonSolver
                 if (host.A == null) throw new PlanProblem("library.door", "Check approved opening widths and edges.", bay.Id);
                 cuts.Add(new("door-" + bay.Id + item.Key, item.Kind, a.Id, b.Id, host, item.Width, at));
             }
+        }
+        if (saved != null || approved != null)
+        {
             bool changed;
             do
             {
@@ -295,7 +336,8 @@ internal sealed partial class PolygonSolver
                     if (reached.Contains(cut.To)) changed |= reached.Add(cut.From);
                 }
             } while (changed);
-            if (reached.Count != rooms.Count) throw new PlanProblem("library.access", "The approved interior is disconnected.", bay.Id);
+            if (reached.Count != rooms.Count)
+                throw new PlanProblem(saved != null ? "floor.links" : "library.access", "The apartment interior is disconnected.", bay.Id);
         }
         while (reached.Count < rooms.Count)
         {

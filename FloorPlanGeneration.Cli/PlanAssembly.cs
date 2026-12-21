@@ -45,7 +45,7 @@ internal sealed partial class PolygonSolver
         {
             (PlanSpace hall, Axis2 span) = _walks.Concat(_fixed.Where(z => z.Kind is "core" or "stair"))
                 .SelectMany(h => Contact(h.Boundary, Geo.Sides(Slab.Outer)).Select(s => (Hall: h, Edge: s)))
-                .FirstOrDefault(e => e.Edge.Contains(p, _brief.DoorM / 2 + .07));
+                .FirstOrDefault(e => e.Edge.Contains(p, _brief.DoorM / 2 + OpeningPlan.ReturnM));
             if (hall == null) throw new PlanProblem("floor.entry", "Place the entrance on a shared hall or stair and an exterior edge.", "entrances");
             cuts.Add(new("entry-" + Number(++number), "door", "outside", hall.Id, span, _brief.DoorM, p));
         }
@@ -56,7 +56,7 @@ internal sealed partial class PolygonSolver
             foreach ((string id, Point2 point) in _brief.OpeningLocations)
             {
                 int i = cuts.FindIndex(c => c.Id == id);
-                if (i < 0 || !cuts[i].Edge.Contains(point, cuts[i].Width / 2 + .07, .00015))
+                if (i < 0 || !cuts[i].Edge.Contains(point, cuts[i].Width / 2 + OpeningPlan.ReturnM, .00015))
                     throw new PlanProblem("floor.opening", "Place this opening on its original edge with enough return at both ends.", id);
                 cuts[i] = cuts[i] with { Pin = point };
             }

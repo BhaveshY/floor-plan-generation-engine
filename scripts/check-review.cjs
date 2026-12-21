@@ -60,6 +60,21 @@ async function review(browser, directory, width) {
   await button("fittings");
   assert.equal(await mark.isVisible(), true);
   await el("note").fill("Keep the wardrobe on the west wall.");
+  if (width === 1440) {
+    const originalUrl = page.url();
+    await page.locator("#save summary").click();
+    const opened = Promise.race([page.context().waitForEvent("page"), page.waitForEvent("download")]);
+    await button("project");
+    const project = await opened;
+    if (project.suggestedFilename) assert.equal(project.suggestedFilename(), "design.plan.json");
+    else {
+      await project.waitForLoadState();
+      assert.equal(project.url(), new URL("design.plan.json", originalUrl).href);
+      await project.close();
+    }
+    assert.equal(page.url(), originalUrl);
+    assert.equal(await el("note").inputValue(), "Keep the wardrobe on the west wall.");
+  }
   await button("copy");
   const request = width < 600 ? await el("manual").inputValue() : await page.evaluate(() => window.lastRequest);
   for (const token of ["B/03", bedroom, "Keep the wardrobe on the west wall."]) assert.ok(request.includes(token), request);

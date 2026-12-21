@@ -41,7 +41,7 @@ internal sealed partial class StudioProject
             Blueprint.OpeningLocations ??= new();
             Point2 at = Blueprint.OpeningLocations.GetValueOrDefault(name) ?? cut.Location;
             Point2 to = host.At(host.Along(at) + delta);
-            if (!host.Contains(to, cut.Width / 2 + .07))
+            if (!host.Contains(to, cut.Width / 2 + OpeningPlan.ReturnM))
                 throw new PlanProblem("move.opening", "Keep both ends of this opening on its original host wall.", name);
             Blueprint.OpeningLocations[name] = to;
             for (int i = 0; i < Blueprint.Bays.Count; i++)

@@ -1,4 +1,4 @@
-# EBA Floor Plan Generator - Grasshopper component
+# Plan Studio by EBA - Grasshopper component
 #
 # Generates floor plans from a natural-language brief by calling the local
 # engine server (run scripts/run-web.ps1 or .sh first) and returns the chosen

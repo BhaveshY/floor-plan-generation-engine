@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://bhaveshy.github.io/floor-plan-generation-engine/schemas/1.3/floor-plan-engine-output.schema.json",
+  "$id": "https://bhaveshy.github.io/plan-studio-by-eba/schemas/1.3/floor-plan-engine-output.schema.json",
   "title": "Floor Plan Generation Engine Output",
   "description": "Version 1.3 JSON contract for ranked floor plan generation results, validation diagnostics, layer names, stable external ids, and portable hypergraph output.",
   "type": "object",

@@ -10,7 +10,10 @@ using Shape = NetTopologySuite.Geometries.Geometry;
 namespace FloorPlanGeneration.Cli;
 
 internal sealed record HomePlan(PlanSpace Bay, List<PlanSpace> Rooms, List<OpeningPlan> Openings);
-internal sealed record OpeningPlan(string Id, string Kind, string From, string To, Axis2 Edge, double Width, Point2 Pin = null);
+internal sealed record OpeningPlan(string Id, string Kind, string From, string To, Axis2 Edge, double Width, Point2 Pin = null)
+{
+    internal const double ReturnM = .07;
+}
 
 internal sealed partial class PolygonSolver
 {

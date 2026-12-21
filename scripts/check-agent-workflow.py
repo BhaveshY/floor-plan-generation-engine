@@ -6,6 +6,7 @@ and independent CAD readers. Run with Python 3.10+ without -O.
 
 import argparse
 from collections import Counter
+import hashlib
 import json
 import jsonschema
 import math
@@ -124,7 +125,51 @@ def run_workflow(root, command):
         return json.loads(subprocess.check_output([*command, *args], cwd=root, encoding="utf-8", timeout=180))
 
     manifest = from_agent("--ai-manifest")
+    assert manifest["product"] == "Plan Studio by EBA"
     schemas = {key: from_agent(manifest["schemas"][key]) for key in ("floor", "site", "office", "request")}
+    run("Landing original", "--sample", "landing")
+    original = project("Landing original")
+    snapshot = {p.name: p.read_bytes() for p in original.parent.iterdir() if p.is_file()}
+    for file in ("index.html", "plan.svg", "print.svg", "plan.dxf", "plan.ifc"):
+        assert b"Plan Studio by EBA" in snapshot[file], file
+    bedroom = "unit-02-bedroom-1"
+    east, = [g for g in read(original.parent / "moves.json")[bedroom] if g["label"] == "East wall"]
+    request = dict(schemaVersion="plan-studio-request-1.0", basis=hashlib.sha256(original.read_bytes()).hexdigest().upper(),
+                   focus=bedroom, moves=[f"{east['target']}={.30 * east['sign']}"], keep=[], release=[])
+    jsonschema.validate(request, schemas["request"])
+    ticket = root / "Bedroom change.json"
+    ticket.write_text(json.dumps(request), encoding="utf-8")
+    edit = ["--input", original, "--request", ticket]
+    blocked = run("Access blocked", *edit, fail="move.access")
+    assert blocked["diagnostics"][0]["sourceId"] == "door-unit-02-living-1"
+    assert blocked["evidence"] == dict(openingM=.91, requiredM=1.05, availableM=.91,
+                                       **{"from": "unit-02-foyer-1", "to": "unit-02-living-1"})
+    run("Shorter edit", "--input", original, "--move", bedroom + ".east=0.10")
+    run("Repeated move blocked", "--input", project("Shorter edit"), "--move", bedroom + ".east=0.20", fail="move.access")
+    run("Paired edit", *edit, "--move", "unit-02-foyer-1.east=0.30", "--keep", "unit-01", "--keep", "unit-03", "--keep", "cores")
+    run("Reopened edit", "--input", project("Paired edit"))
+
+    def access(model):
+        return {o["id"]: [o["kind"], sorted(o["connectsSpaces"]), o["width"]]
+                for o in model["openings"] if o["kind"] in ("door", "passage")}
+
+    before = read(original.parent / "plan.model.json")
+    room = next(r for r in before["spaces"] if r["id"] == bedroom)
+    for name, distance in [("Shorter edit", .10), ("Paired edit", .30), ("Reopened edit", .30)]:
+        folder = root / name
+        jsonschema.validate(read(project(name))["blueprint"], schemas["floor"])
+        after = read(folder / "plan.model.json")
+        same_geometry(access(before), access(after))
+        revised = next(r for r in after["spaces"] if r["id"] == bedroom)
+        near(max(p["x"] for p in revised["boundary"]) - max(p["x"] for p in room["boundary"]), distance)
+        assert revised["area"] > room["area"]
+        metrics = read(folder / "assessment.json")["selected"]["summary"]
+        assert metrics["fitChecks"] == 15 and metrics["fitMisses"] == 0
+    for filename in ("plan.model.json", "plan.ifc", "plan.dxf"):
+        assert (root / "Paired edit" / filename).read_bytes() == (root / "Reopened edit" / filename).read_bytes()
+    assert snapshot == {p.name: p.read_bytes() for p in original.parent.iterdir() if p.is_file()}
+    print("Landing, impossible edit refused, shorter and coordinated moves retained every door and passage on reopen")
+
     source = from_agent("--write-sample", "campus")
     jsonschema.validate(source, schemas["site"])
     for floor in source["plans"].values():

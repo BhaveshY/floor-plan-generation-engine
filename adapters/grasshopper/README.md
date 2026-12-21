@@ -1,4 +1,4 @@
-# Grasshopper Adapter — EBA Floor Plan Generator
+# Grasshopper Adapter — Plan Studio by EBA
 
 Generate floor plans from a written brief directly inside Grasshopper, preview
 them as curves, and bake them to the contract layers (`FP::Generated::…`) —

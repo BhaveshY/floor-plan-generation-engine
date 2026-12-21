@@ -1,4 +1,4 @@
-# Plan Studio — Agent Guide
+# Plan Studio by EBA · Agent guide
 
 **If the user asks to install Plan Studio from the repository URL**, follow [INSTALL.md](INSTALL.md) on the user's local machine. Install the user skill with its runtime, generate the sample outside the skill, and return the drawing and editable project. The full source checkout and SDK are optional.
 

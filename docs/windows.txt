@@ -1,8 +1,8 @@
-Plan Studio for Windows
+Plan Studio by EBA for Windows
 
 For use in any project, paste this in local Windows Codex.
 
-Install Plan Studio from https://github.com/BhaveshY/floor-plan-generation-engine for my user. Follow INSTALL.md, generate a sample and show me the interactive drawing.
+Install Plan Studio by EBA from https://github.com/BhaveshY/plan-studio-by-eba for my user. Follow INSTALL.md, generate a sample and show me the interactive drawing.
 
 If you already have the portable ZIP, you can also use its project directly.
 

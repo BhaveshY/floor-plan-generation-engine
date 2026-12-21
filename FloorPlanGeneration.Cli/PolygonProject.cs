@@ -72,6 +72,19 @@ internal sealed partial class StudioProject
         Dictionary<string, string> owners = source.Spaces.ToDictionary(s => s.Id, s => s.UnitId);
         ILookup<string, ModelOpening> openings = source.Openings
             .ToLookup(o => o.ConnectsSpaces.Select(owners.GetValueOrDefault).FirstOrDefault(v => v != null));
+        // A frozen home keeps its doors and passages, even if a different
+        // access route would rank higher after moving a nearby partition.
+        BaySpec Freeze(PlanSpace bay)
+        {
+            List<PlanSpace> rooms = source.Spaces.Where(r => r.UnitId == bay.Id).ToList();
+            HashSet<string> ids = rooms.Select(s => s.Id).ToHashSet();
+            List<RoomLink> links = openings[bay.Id].Where(o => o.Kind != "window")
+                .Select(o => new RoomLink(o.Id, o.Kind, o.ConnectsSpaces[0], o.ConnectsSpaces[1], o.Width, o.Location)).ToList();
+            RoomLink entry = links.First(o => o.Kind == "door" && !ids.Contains(o.From));
+            BaySpec assigned = Blueprint.Bays.Find(b => b.Id == bay.Id);
+            List<FixedZone> frozen = rooms.Select(r => new FixedZone(r.Id, r.Kind, r.Boundary)).ToList();
+            return new BaySpec(bay.Id, bay.Kind, bay.Boundary, entry.At, null, frozen, assigned?.Generated ?? true, links);
+        }
         void ReplaceOpenings(string home)
         {
             // A saved nudge belongs to the old room arrangement. Retire only those in homes explicitly
@@ -99,11 +112,11 @@ internal sealed partial class StudioProject
                     continue;
                 }
                 Blueprint.Bays.RemoveAll(b => b.Id == bay.Id);
-                Blueprint.Bays.Add(Freeze(source, bay));
+                Blueprint.Bays.Add(Freeze(bay));
             }
             return;
         }
-        List<BaySpec> bays = homes.Select(h => Freeze(source, h)).ToList();
+        List<BaySpec> bays = homes.Select(Freeze).ToList();
         for (int i = 0; i < bays.Count; i++)
         {
             BaySpec bay = bays[i];
@@ -117,25 +130,15 @@ internal sealed partial class StudioProject
             {
                 Blueprint.Mix[bay.Type]--;
                 Blueprint.Mix[type] = Blueprint.Mix.GetValueOrDefault(type) + 1;
-                bay = bay with { Type = type, Rooms = null, Entry = null };
+                bay = bay with { Type = type, Rooms = null, Entry = null, Links = null };
             }
-            if (recipes.TryGetValue(bay.Id, out string name)) bay = bay with { Template = name, Rooms = null, Entry = null };
+            if (recipes.TryGetValue(bay.Id, out string name)) bay = bay with { Template = name, Rooms = null, Entry = null, Links = null };
             else if (!convert && moves.Count == 0 && Blueprint.Bays.Find(b => b.Id == bay.Id) is { Template: not null } approved)
                 bay = approved;
             bays[i] = bay;
         }
         Blueprint.Bays = bays;
         MovePolygon(source, moves);
-    }
-
-    private BaySpec Freeze(BuildingModel source, PlanSpace bay)
-    {
-        List<PlanSpace> rooms = source.Spaces.Where(r => r.UnitId == bay.Id).ToList();
-        HashSet<string> ids = rooms.Select(s => s.Id).ToHashSet();
-        ModelOpening entry = source.Openings.First(o => o.Kind == "door" && o.ConnectsSpaces.Count(ids.Contains) == 1);
-        BaySpec assigned = Blueprint.Bays.Find(b => b.Id == bay.Id);
-        List<FixedZone> frozen = rooms.Select(r => new FixedZone(r.Id, r.Kind, r.Boundary)).ToList();
-        return new BaySpec(bay.Id, bay.Kind, bay.Boundary, entry.Location, null, frozen, assigned?.Generated ?? true);
     }
 
     internal FloorDrawing SolvePolygon(StudyRequest request, List<string> moves, bool requireAll, BuildingModel previous = null)
@@ -165,7 +168,7 @@ internal sealed partial class StudioProject
             try { alternatives.Add(solver.Solve(i)); }
             catch (PlanProblem problem)
             {
-                PlanProblem reason = problem.Code == "floor.opening" && Protected?.Any(p => p.Id == problem.SourceId) == true
+                PlanProblem reason = (problem.Code is "floor.opening" or "move.access") && Protected?.Any(p => p.Id == problem.SourceId) == true
                     ? Locked.Conflict(problem.SourceId) : problem;
                 error ??= reason;
                 SearchNotes.Add(Diagnostic.Warning(reason.Code, reason.Message, reason.SourceId));

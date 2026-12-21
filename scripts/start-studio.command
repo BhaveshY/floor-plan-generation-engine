@@ -10,11 +10,11 @@ ready() {
 }
 
 if ready; then
-  echo "Plan Studio is running at $url"
+  echo "Plan Studio by EBA is running at $url"
   if [[ "$*" != "--no-browser" ]]; then open "$url"; fi
   exit 0
 fi
-echo "Plan Studio • $url"
+echo "Plan Studio by EBA • $url"
 echo "Keep this window open while working. Press Control-C to stop the local server."
 if [[ "$*" != "--no-browser" ]]; then
   launcher=$$

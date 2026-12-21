@@ -67,7 +67,8 @@ internal sealed record LibraryUnit(string Type, List<Point2> Outline, List<Libra
             Geo.Cut(shape, Geo.Merge(regions)).Area > .001) throw Invalid();
     }
 
-    internal static bool Key(string s) => s is { Length: > 0 and <= 120 } && s.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_');
+    internal static bool Key(string s, int maxLength = 120) =>
+        !string.IsNullOrEmpty(s) && s.Length <= maxLength && s.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_');
 
     internal bool Fits(PlanSpace bay, Axis2 frame, bool mirror)
     {

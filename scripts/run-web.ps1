@@ -45,6 +45,6 @@ function Get-Dotnet {
 
 $dotnetPath = Get-Dotnet
 $url = "http://localhost:$Port"
-Write-Host "Starting Floor Plan Engine Web at $url"
+Write-Host "Starting Plan Studio by EBA at $url"
 Start-Process $url
 & $dotnetPath run --project (Join-Path $repoRoot "FloorPlanGeneration.Web") --urls $url

@@ -30,5 +30,5 @@ get_dotnet() {
 
 DOTNET_PATH="$(get_dotnet)"
 URL="http://localhost:$PORT"
-echo "Starting Floor Plan Engine Web at $URL"
+echo "Starting Plan Studio by EBA at $URL"
 "$DOTNET_PATH" run --project "$REPO_ROOT/FloorPlanGeneration.Web" --urls "$URL"

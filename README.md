@@ -1,18 +1,28 @@
-# Plan Studio
+# <img src=".agents/skills/plan-studio/assets/mark.svg" width="36" alt=""> Plan Studio by EBA
 
-Describe a residential project in Codex. Plan Studio generates a dimensioned drawing you can open offline, an editable project and checked IFC and DXF files. Ask for revisions in the same conversation.
+Design residential floor plans with your agent. Describe the brief, inspect a dimensioned drawing and ask for changes to a room, a floor or several buildings. The engine runs locally and hands back an editable project, SVG sheets, IFC and DXF.
+
+**[Explore a drawing](https://bhaveshy.github.io/plan-studio-by-eba/)** · [Install with Codex](INSTALL.md) · [Download a portable build](https://github.com/BhaveshY/plan-studio-by-eba/releases/latest) · [Design workflow](docs/plan-handoff.md)
+
+[![Plan Studio by EBA showing a selected bedroom, its dimensions, bed clearance and a revision request](docs/plan-studio.png)](https://bhaveshy.github.io/plan-studio-by-eba/)
 
 ## Install with Codex
 
 Open a writable project in **local Codex** and paste this message.
 
-> Install Plan Studio from https://github.com/BhaveshY/floor-plan-generation-engine for my user. Follow INSTALL.md, generate a sample and show me the interactive drawing.
+> Install Plan Studio by EBA from https://github.com/BhaveshY/plan-studio-by-eba for my user. Follow INSTALL.md, generate a sample and show me the interactive drawing.
 
-Choose native Windows or WSL according to where you use Codex. Each has its own skill directory. The runtime is included, and the same skill works across projects. [Installation guide for agents](INSTALL.md) · [Portable downloads](https://github.com/BhaveshY/floor-plan-generation-engine/releases/latest)
+Use native Windows, macOS or Linux where you run Codex. WSL has its own skill directory. The portable builds include the runtime. You can draw and revise without Revit, Vectorworks or another model connection.
 
 In a new chat, try a multi-building project.
 
 > $plan-studio Show me the Waterside campus. In Building B, compare option 2 on levels 3–7. Keep the cores and grid fixed. Show the difference and confirm the other floors stayed unchanged.
+
+## Revise an existing plan
+
+Open `index.html` in the drawing folder and select a room. Use **Keep fixed** for geometry that must stay put. **Save request** records the edits against that exact `design.plan.json`. Give the agent both files or use **Copy request** in chat.
+
+For example, in the sample apartment 02, moving the bedroom wall 30 cm east would block the direct passage from the foyer to the living room. The engine reports how much shared wall is missing. A 10 cm move fits. The full 30 cm fits if you also move the foyer wall 30 cm east.
 
 ## Run from a checkout
 
@@ -49,238 +59,13 @@ Run `./scripts/run-web.sh` or `.\scripts\run-web.ps1`. The scripts can prepare a
 
 The [previous single-floor editor](http://127.0.0.1:5127/index.html) is still available for older projects, freehand adjustments and its optional 3D view. Its optional signed-in CLI readers are separate from the headless workflow.
 
-## Run the CLI directly
+## Developer reference
 
-```sh
-dotnet run --project FloorPlanGeneration.Cli -- --write-sample apartment-120 --output apartment.json
-dotnet run --project FloorPlanGeneration.Cli -- --input apartment.json --bundle outputs/home
-dotnet run --project FloorPlanGeneration.Cli -- --input apartment.json --export ifc --variant-id variant-01 --output plan.ifc
-dotnet run --project FloorPlanGeneration.Cli -- --input apartment.json --export dxf --variant-id variant-01 --output plan.dxf
-```
-
-Set `generationSettings.layoutMode` to `single_dwelling` and `program.dwelling.connectedPlan` to true. Start from the [sample](samples/floor-plan-generation/apartment-120-input.json) to see all required geometry. Dimensions are in metres and +Y is north. Keep the same input and seed when selecting an option. On machines with only the local SDK, use `./.dotnet/dotnet`.
-
-If you just want to get an output JSON file without opening the web app, run one of these commands.
-
-Windows PowerShell:
-
-```powershell
-.\scripts\run-sample.ps1
-```
-
-Windows double-click:
-
-```text
-scripts\run-sample.bat
-```
-
-macOS/Linux:
-
-```bash
-./scripts/run-sample.sh
-```
-
-The script writes `outputs/rectangular-core-output.json`. If .NET 8 is not installed, the script installs a local copy into `.dotnet/` for this folder.
-
-To try another built-in sample:
-
-```powershell
-.\scripts\run-sample.ps1 -Sample l-shaped-core
-```
-
-Available sample names:
-
-```bash
-dotnet run --project FloorPlanGeneration.Cli -- --list-samples
-```
-
-## What is included
-
-- `FloorPlanGeneration/` - deterministic C# engine, geometry validation, topology graph, portable hypergraph output, candidate generation, ranking, diagnostics.
-- `FloorPlanGeneration.Exchange/` - measured building model, polygon geometry, drafting and BIM writers.
-- `FloorPlanGeneration.Cli/` - headless residential solver, site coordination, survey intake, shared review and command-line runner.
-- `FloorPlanGeneration.Web/` - loopback review app and optional single-floor workbench.
-- `FloorPlanGeneration.Tests/` - xUnit tests for valid generation and failure diagnostics.
-- `schemas/*.schema.json` - published JSON Schema artifacts for the input and output contracts.
-- `docs/floor-plan-generation-engine.md` - detailed architecture, schemas, Rhino layer naming, and MVP limitations.
-- `docs/rhino-grasshopper-adapter-contract.md` - dependency-free adapter contract for Rhino and Grasshopper projects.
-- `docs/roadmap.md` - concise remaining gaps and next integration steps.
-- `samples/floor-plan-generation/*.json` - rectangular, L-shaped, moderately irregular, and infeasible sample inputs.
-
-## Quick Start
-
-Run the web app with the helper script. It uses an installed .NET 8 SDK when available and otherwise installs a local SDK under `.dotnet/` for this repo:
-
-```powershell
-.\scripts\run-web.ps1
-```
-
-If you already have .NET 8 on your PATH, this direct command also works:
-
-```bash
-dotnet run --project FloorPlanGeneration.Web --urls http://localhost:5127
-```
-
-Then open `http://localhost:5127`.
-
-Useful local web API endpoints:
-
-```bash
-curl http://localhost:5127/api/manifest
-curl http://localhost:5127/api/samples
-curl -X POST http://localhost:5127/api/generate \
-  -H "Content-Type: application/json" \
-  -d "{\"sampleName\":\"rectangular-core\",\"variants\":1}"
-```
-
-Run the CLI sample with the helper script:
-
-```powershell
-.\scripts\run-sample.ps1
-```
-
-Or, with .NET 8 already on PATH:
-
-```bash
-dotnet build FloorPlanGeneration.sln
-
-dotnet run --project FloorPlanGeneration.Cli -- \
-  --sample rectangular-core \
-  --output outputs/rectangular-core-output.json \
-  --summary
-```
-
-Validate a contract, cleanup, and feasibility dry run without generating variants:
-
-```bash
-dotnet run --project FloorPlanGeneration.Cli -- \
-  --sample rectangular-core \
-  --validate-only \
-  --summary
-```
-
-Create a starter input file that you can edit:
-
-```bash
-dotnet run --project FloorPlanGeneration.Cli -- \
-  --write-sample rectangular-core \
-  --output my-first-floorplate.json
-```
-
-Print the published JSON Schema artifacts without reading engine input:
-
-```bash
-dotnet run --project FloorPlanGeneration.Cli -- --print-input-schema
-dotnet run --project FloorPlanGeneration.Cli -- --print-output-schema
-dotnet run --project FloorPlanGeneration.Cli -- --print-model-schema
-```
-
-Useful CLI overrides:
-
-```bash
-dotnet run --project FloorPlanGeneration.Cli -- \
-  --sample l-shaped-core \
-  --output outputs/l-shaped-output.json \
-  --seed 5601 \
-  --variants 5 \
-  --summary
-```
-
-The moderately irregular sample exercises a stepped floorplate with one fixed core:
-
-```bash
-dotnet run --project FloorPlanGeneration.Cli -- \
-  --sample moderately-irregular-core \
-  --output outputs/moderately-irregular-output.json \
-  --summary
-```
-
-The infeasible sample is expected to return exit code `2` and failed JSON with diagnostics:
-
-```bash
-dotnet run --project FloorPlanGeneration.Cli -- \
-  --sample infeasible-narrow \
-  --summary
-```
-
-## Packaged Tool
-
-After packing the CLI, it can be installed as a local .NET tool:
-
-```bash
-dotnet pack FloorPlanGeneration.Cli/FloorPlanGeneration.Cli.csproj --configuration Release
-
-dotnet tool install FloorPlanGeneration.Cli \
-  --tool-path .tools \
-  --add-source FloorPlanGeneration.Cli/bin/Release \
-  --version 0.2.0
-
-.tools/floorplan-gen --list-samples
-.tools/floorplan-gen --sample rectangular-core --output outputs/rectangular-core-output.json --summary
-```
-
-## AI Agent Contract
-
-Claude Code, Codex, and other automation tools should use the structured CLI manifest instead of scraping this README:
-
-```bash
-dotnet run --project FloorPlanGeneration.Cli -- --ai-manifest
-```
-
-The CLI is designed to be agent-friendly:
-
-- stdout is JSON for generation, validation, schema, sample, and manifest commands.
-- `--export ifc|dxf|model|svg` writes the selected drawing to stdout or `--output`. Failed exports report a reason on stderr.
-- `--summary` writes compact run status to stderr.
-- Omit `--input` and `--sample` to use stdin. `--bundle` accepts an engine input, saved Studio project, or site. It prints a compact report and writes files only after successful checks.
-- `--variants` accepts values from `1` through `20`.
-- exit code `0` means success, `2` means failed engine/CLI JSON output, `3` means partial output with `--fail-on-partial`, and `64` means usage error.
-- Full graph mode includes `topology.hypergraph`. Drawing mode skips the dense matrices while checking physical access and geometry. If the full matrix budget is exceeded, use fewer variants or `--bundle`.
+[CLI and local API](docs/cli.md) · [Schemas](schemas/README.md) · [Engine](docs/engine.md) · [Grasshopper](adapters/grasshopper/README.md) · [Release notes](CHANGELOG.md)
 
 ## Checking the studio and exports
 
-Run the end-to-end workflows on a fresh output directory with the built launcher. The scripts also accept the portable Mac launcher. Start Studio on port 5127 for the browser round trip. The QA tools install separately from the product. The examples below use a POSIX shell, Python 3.11 and Node.js.
-
-```sh
-python3 -m venv .venv
-. .venv/bin/activate
-python -m pip install ifcopenshell pytest ezdxf numpy shapely jsonschema
-npm install --prefix .qa playwright
-export NODE_PATH="$PWD/.qa/node_modules"
-.qa/node_modules/.bin/playwright install chromium
-
-plan=./.agents/skills/plan-studio/plan
-python scripts/check-agent-workflow.py --plan "$plan" --output outputs/commission
-python scripts/check-survey.py --plan "$plan" --output outputs/imports
-node scripts/check-workspace.cjs outputs/live "$plan"
-python scripts/check-exchange.py outputs/commission/Approved/plan outputs/imports/landing/plan outputs/imports/gallery/plan
-python scripts/check-site.py 'outputs/commission/Campus revised' --before outputs/commission/Campus \
-  --changed B/03,B/04,B/05,B/06,B/07 --express
-python scripts/check-site.py 'outputs/commission/District revised' --before outputs/commission/District \
-  --changed B02/03,B02/04,B02/05,B02/06,B02/07 --topology
-python scripts/check-site.py 'outputs/commission/Riverside revised' --before outputs/commission/Riverside \
-  --changed B02/03,B02/04,B02/05,B02/06,B02/07
-python scripts/check-site.py 'outputs/commission/New mix' --before 'outputs/commission/Riverside revised' \
-  --changed B02/03,B02/04,B02/05,B02/06,B02/07 --topology
-"$plan" --sample courtyard --bundle outputs/courtyard
-"$plan" --input outputs/courtyard/design.plan.json --level B/03 --move unit-north-08-bedroom-3.west=0.30 --bundle outputs/bedroom
-node scripts/check-review.cjs outputs/bedroom 'outputs/commission/Riverside revised'
-```
-
-The live workflow compares the entire downloaded ZIP with an independent command-line run. The offline workflow navigates the full building schedule at multiple viewport widths. The exchange checks reopen DXF and IFC with independent readers. Add `--duplex /path/to/Duplex_A_20110907.ifc` to the survey run for the [public Duplex A model](https://github.com/compas-dev/compas_ifc/blob/0daa70547a272302db3d970066b366b569eab106/data/Duplex_A_20110907.ifc). External drawings stay outside the product.
-
-For portable builds run `scripts/package-mac.sh` on macOS with a matching SDK in `.dotnet`, or `python3 scripts/package-windows.py --arch x64` or `--arch arm64` with Python 3 and a .NET 8 SDK. Use `python3 scripts/package-unix.py linux-x64`, `linux-arm64` or `osx-x64` to pair the managed files in the Apple silicon build with another runtime. The Python packagers verify pinned Microsoft archives and accept `--runtime-dir` to reuse them. When publishing, pin the new release and asset digests in both installers and update the installer and portable Windows digests in [INSTALL.md](INSTALL.md).
-
-## Design Principles
-
-- Headless JSON I/O core.
-- Deterministic generation with seed-based variation.
-- Honest validation failures with machine-readable diagnostics.
-- Standalone Rhino/Grasshopper component in `adapters/grasshopper`.
-- Strict CLI JSON parsing: unknown JSON properties fail fast instead of being silently ignored.
-- Engine schema version `1.3` with strict input schema, output schema, and compact golden contract fixtures.
-- Portable hypergraph output: recursive `DataNode` JSON (`name`, `area`, `angle`, `mergeid`, `final`, `children`, `connected`, `treeNodeMesh`) plus explicit hyperedges and matrices.
-- Adapter-facing output metadata for schema version, seed, effective generation settings, floorplate bounds/areas, stable `externalId` values, and predictable layer names such as `FP::Input::Boundary`, `FP::Input::Fixed`, `FP::Generated::Units`, `FP::Generated::Corridors`, and `FP::Generated::Diagnostics`.
+The [end-to-end guide](docs/verification.md) covers generation, protected edits, browser review and independent IFC and DXF checks. It includes a 12-building example with 117 storeys and 1,856 homes.
 
 ## Scope
 

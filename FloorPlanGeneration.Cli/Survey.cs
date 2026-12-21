@@ -172,11 +172,11 @@ internal sealed partial class Survey
     {
         string issues = string.Join("", Issues.Take(60).Select(i => $"<li>{Safe(i.Object)} · {Safe(i.Message)}</li>"));
         string levels = string.Join("", Levels.Select(l => $"<li>{Safe(l.Name)} · {Safe(l.Id)} · {l.ElevationM:0.##} m</li>"));
-        return "<!doctype html><meta charset=utf-8><title>Plan Studio · Survey</title>" +
+        return "<!doctype html><meta charset=utf-8><title>Plan Studio by EBA · Survey</title>" +
             "<meta name=viewport content=\"width=device-width,initial-scale=1\"><meta http-equiv=Content-Security-Policy " +
             "content=\"default-src 'none';style-src 'unsafe-inline'\"><style>body{margin:2rem auto;max-width:1100px;padding:0 1rem;" +
             "font:15px/1.5 system-ui;color:#172d29}svg{width:100%;max-height:68vh}summary{cursor:pointer}li{overflow-wrap:anywhere}</style>" +
-            $"<h2>Plan Studio · {Safe(Source)} survey</h2>{svg}<p>Metres · {Outlines.Count} outlines · {Items.Count} objects · " +
+            $"<h2>Plan Studio by EBA · {Safe(Source)} survey</h2>{svg}<p>Metres · {Outlines.Count} outlines · {Items.Count} objects · " +
             $"{Issues.Count} items for review</p><p>Green shows measured boundaries. Orange marks uncertain geometry.</p>" +
             (levels.Length > 0 ? $"<details open><summary>Storeys</summary><ul>{levels}</ul></details>" : "") +
             $"<details open><summary>Review</summary><ul>{issues}</ul></details>";

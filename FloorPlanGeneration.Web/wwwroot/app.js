@@ -189,7 +189,7 @@ async function init() {
     }
   } catch (error) {
     els.sampleSelect.innerHTML = '<option value="">Manual input</option>';
-    setInput(ensureInputShape({ project: { id: "manual-project", name: "Manual Floor Plan" } }));
+    setInput(ensureInputShape({ project: { id: "manual-project", name: "Untitled plan" } }));
     const startupMessage = window.location.protocol === "file:"
       ? "This page was opened directly from disk, so its API is unavailable. Start the web app, then open http://localhost:5127."
       : `The web app could not load its starter data. ${error.message}`;
@@ -1484,7 +1484,7 @@ function applyPromptToForm(intent) {
 // generated from, so it gets condensed into a clean, drawing-ready title rather
 // than being stamped verbatim into the sheet's title block.
 function projectNameFromBrief(text) {
-  if (!text) { return "Floor Plan Project"; }
+  if (!text) { return "Untitled plan"; }
   if (text.length <= 42 && !/[.!?]/.test(text)) { return text; }
   return deriveProjectName(parsePrompt(text), text);
 }
@@ -1499,7 +1499,7 @@ function deriveProjectName(intent, text) {
   }
   if (parts.length) { return `${parts.join(" · ")} Residence`; }
   const words = String(text || "").replace(/[^\w\s-]/g, " ").split(/\s+/).filter(Boolean).slice(0, 6);
-  return words.length ? words.map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(" ") : "Floor Plan Project";
+  return words.length ? words.map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(" ") : "Untitled plan";
 }
 
 function renderPromptUnderstood(intent, text) {
@@ -2223,7 +2223,7 @@ function buildSetupReview(output) {
       : "Ready to generate";
 
   const rows = [
-    ["Project", input.project ? input.project.name : "Floor Plan Project"],
+    ["Project", input.project ? input.project.name : "Untitled plan"],
     [
       "Floorplate",
       floorBounds
@@ -10208,7 +10208,7 @@ function ensureInputShape(input) {
   const next = clone(input || {});
   next.project = {
     id: "project",
-    name: "Floor Plan Project",
+    name: "Untitled plan",
     units: "m",
     tolerance: 0.01,
     seed: 1,

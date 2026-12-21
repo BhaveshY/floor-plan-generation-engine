@@ -1,5 +1,6 @@
 @echo off
 setlocal DisableDelayedExpansion
+title Plan Studio by EBA
 set "DOTNET_ROOT=%~dp0.agents\skills\plan-studio\runtime"
 if not exist "%DOTNET_ROOT%\dotnet.exe" goto missing
 if not exist "%~dp0studio\FloorPlanGeneration.Web.dll" goto missing

@@ -1,22 +1,21 @@
 # Contributing
 
-Thanks for improving the floor plan generation engine.
+Thanks for improving Plan Studio by EBA.
 
 ## Development
 
-Use the solution-level commands before opening a pull request:
+Build from the checkout, then run the [end-to-end workflows](README.md#checking-the-studio-and-exports) that exercise your change.
 
 ```bash
 dotnet restore FloorPlanGeneration.sln
 dotnet build FloorPlanGeneration.sln --configuration Release --no-restore
-dotnet test FloorPlanGeneration.sln --configuration Release --no-build
 dotnet pack FloorPlanGeneration.sln --configuration Release --no-build
 ```
 
 ## Contract Changes
 
 - Keep `schemas/*.schema.json`, DTOs, sample inputs, and golden contract fixtures in sync.
-- Add or update tests for new diagnostics, validation checks, generated fields, and schema behavior.
+- Exercise new diagnostics, checks and schema changes through real project generation, revision and export.
 - Breaking JSON changes require a major schema version, migration notes, and new versioned schema URLs.
 
 ## Scope

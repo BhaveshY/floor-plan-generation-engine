@@ -96,6 +96,7 @@ app.UseStaticFiles(new StaticFileOptions
 // A site review embeds vector plans and evidence for each option. Compress that response only.
 app.UseWhen(c => c.Request.Path == "/api/studio/review", branch => branch.UseResponseCompression());
 app.MapGet("/", () => Results.Content(BrowserWorkspace.Html, "text/html"));
+app.MapGet("/api/studio/mark.svg", () => Results.Content(BrowserWorkspace.Mark, "image/svg+xml"));
 app.MapGet("/api/studio/review.js", () => Results.Content(BrowserWorkspace.Script, "text/javascript"));
 app.MapGet("/api/studio/review.css", () => Results.Content(BrowserWorkspace.Styles, "text/css"));
 SemaphoreSlim studio = new(1, 1);
@@ -156,7 +157,8 @@ app.MapGet("/api/health", async () =>
 app.MapGet("/api/manifest", () => Results.Json(new
 {
     name = "floor-plan-engine-web-api",
-    version = "0.2.0",
+    product = EngineMetadata.ProductName,
+    version = EngineMetadata.ProductVersion,
     contract = "Local JSON API for validating and generating floor plan variants.",
     endpoints = new object[]
     {
