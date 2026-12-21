@@ -286,8 +286,9 @@ def run_workflow(root, command):
     print("Riverside, six revisions, eight approved apartments unchanged, five storeys reattached and 7,155 furniture checks")
 
     # Replace the home with an earlier door move. An explicit lock blocks even a requested change of type.
-    run("Door locked", "--input", updated / "design.plan.json", "--keep", "door-unit-13",
-        "--convert", "unit-13=studio", fail="protect.conflict")
+    locked = run("Door locked", "--input", updated / "design.plan.json", "--keep", "door-unit-13",
+                 "--convert", "unit-13=studio", fail="protect.conflict")
+    assert locked["diagnostics"][0]["sourceId"] == "door-unit-13"
     resize = ["--input", project("Riverside revised"), "--level", "B02/03-07", "--convert", "unit-13=studio"]
     before = run("Mix preview", *resize, preview=True)
     mixed = run("New mix", *resize)

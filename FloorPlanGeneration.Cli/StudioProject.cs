@@ -12,11 +12,11 @@ using FloorPlanGeneration.Schema;
 
 namespace FloorPlanGeneration.Cli;
 
-internal sealed class PlanProblem(string code, string message, string field = "") : Exception(message)
+internal sealed class PlanProblem(string code, string message, string sourceId = "") : Exception(message)
 {
     public string Code => code;
     public object Evidence { get; init; }
-    public string SourceId => field ?? "";
+    public string SourceId { get; } = sourceId ?? "";
 }
 
 // This is the same document the browser saves. A change targets the exact
