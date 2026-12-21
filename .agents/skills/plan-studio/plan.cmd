@@ -27,7 +27,10 @@ if not exist "%~dp0install.ps1" goto missing
 set "shell=powershell.exe"
 where.exe pwsh.exe >nul 2>nul && set "shell=pwsh.exe"
 "%shell%" -NoProfile -NonInteractive -File "%~dp0install.ps1" -Here 1>&2
-if errorlevel 1 exit /b 1
+if errorlevel 1 (
+  echo For a verified portable install, see https://github.com/BhaveshY/floor-plan-generation-engine/blob/main/INSTALL.md#windows-with-restricted-script-execution 1>&2
+  exit /b 1
+)
 
 :installed
 "%~dp0engine\plan.cmd" %*

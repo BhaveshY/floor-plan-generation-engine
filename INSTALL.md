@@ -12,6 +12,8 @@ The installer fetches the matching [v0.2.0 release](https://github.com/BhaveshY/
 
 ### Windows x64 and ARM64
 
+Check `Get-ExecutionPolicy` first. If it reports `Restricted` or `AllSigned`, or a downloaded script is blocked, use [the portable files](#windows-with-restricted-script-execution) below. Keep the current policy. Otherwise use this saved installer.
+
 ```powershell
 $ErrorActionPreference = 'Stop'
 $id = [guid]::NewGuid().ToString('N').Substring(0, 8)
@@ -27,6 +29,30 @@ try {
     if (Test-Path -LiteralPath $setup) { Remove-Item -LiteralPath $setup }
 }
 ```
+
+### Windows with restricted script execution
+
+When portable applications are allowed, install the same user skill with normal file operations. Keep the user's existing security settings. Do not execute a downloaded PowerShell file or evaluate its contents. No source build or permanent project checkout is needed.
+
+1. Choose `$HOME\.agents\skills\plan-studio` or `$env:CODEX_HOME\skills\plan-studio` for a configured Codex home. Check the existing-installation notes below. If a working installation exists, reuse it and generate a sample in a new project folder.
+2. Select the Windows architecture using `PROCESSOR_ARCHITEW6432` when set, otherwise `PROCESSOR_ARCHITECTURE`. Download the matching ZIP to a fresh staging directory next to the destination. Compare `Get-FileHash -Algorithm SHA256` with the full value below before extracting. Stop on any mismatch.
+
+| Architecture | Portable release | SHA-256 |
+| --- | --- | --- |
+| AMD64 | [Windows x64](https://github.com/BhaveshY/floor-plan-generation-engine/releases/download/v0.2.0/Plan-Studio-win-x64.zip) | `7ea17342f065fa8ed685e6dc60a23d5b59eba488c99c0883816176b0fec49c63` |
+| ARM64 | [Windows ARM64](https://github.com/BhaveshY/floor-plan-generation-engine/releases/download/v0.2.0/Plan-Studio-win-arm64.zip) | `e097a955edc8ed9ee31c4200d122d991a986ebc0d3a88b1c5d41b5977873c264` |
+
+3. Extract the archive in staging. Create a fresh `ready` folder. Move `Plan Studio\.agents\skills\plan-studio` to `ready\engine`, then move its `SKILL.md` and `agents` up to `ready`. Leave `cli`, `runtime` and the original `plan.cmd` together in `engine`.
+4. Move `studio`, `licenses`, `THIRD-PARTY-NOTICES.md`, `Plan handoff.md` and `Start Studio.cmd` from `Plan Studio` into `ready\engine`. In that copy of `Start Studio.cmd`, replace `.agents\skills\plan-studio\runtime` with `runtime`. Save the verified ZIP digest alone as ASCII in `ready\engine\package.sha256`.
+5. Create `ready\plan.cmd` as two ASCII lines with Windows line endings.
+
+```bat
+@echo off
+"%~dp0engine\plan.cmd" %*
+```
+
+6. Use the absolute staged launcher with `--sample landing --bundle` and a new folder in the user's project. Require exit code 0, `checksPassed: true`, three homes and nonempty `index.html`, `design.plan.json`, `plan.svg`, `plan.ifc` and `plan.dxf`.
+7. Move `ready` into the unoccupied destination. For a known copy of this repo's standalone skill with no engine, move only `ready\engine` into that copy. Preserve any unrelated folder or link. Verify the installed launcher from the user's project with `--input` on the saved design and `--bundle` in a fresh temporary folder. Remove only your own temporary files, then [finish the handoff](#finish-the-handoff).
 
 ### macOS, Linux and WSL on x64 or ARM64
 
@@ -55,7 +81,7 @@ Use Bash with curl, tar and a SHA-256 utility. Apple silicon also uses unzip. Li
 ## Existing installations and restricted machines
 
 - The default location is `~/.agents/skills/plan-studio`. A configured `CODEX_HOME` takes precedence at `CODEX_HOME/skills/plan-studio`. A prior Codex skill under `~/.codex/skills` is detected when using the default profile. A rerun verifies the same installation offline when the installer file is local. It leaves existing projects alone.
-- If Codex's skill installer already copied [the skill folder](.agents/skills/plan-studio), run the copy's `install.ps1 -Here` or `bash install.sh --here`. The launcher can also complete this on first use. A full checkout uses the SDK.
-- If the destination is an unrelated skill, a link or a different version, preserve it. Check the existing launcher with `--sample landing --bundle` and a new folder. Ask before replacing anyone's files.
-- If you already have the matching archive, use `-Archive PATH` or `--archive PATH` with the saved installer. Verification still applies. When local policy blocks scripts, extract the complete Windows ZIP and open its inner **Plan Studio** folder in Codex as a project. Report that this is project-local access.
+- If Codex's skill installer already copied [the skill folder](.agents/skills/plan-studio), add the engine to that copy. Where scripts are allowed use the copy's `install.ps1 -Here` or `bash install.sh --here`. The launcher can also complete this on first use. A full checkout uses the SDK.
+- If the destination is an unrelated skill, a link or a different version, preserve it. Only use a recognized Plan Studio launcher. Check it with `--sample landing --bundle` and a new folder. Ask before replacing anyone's files.
+- If you already have the matching archive, use `-Archive PATH` or `--archive PATH` with the saved installer. Verification still applies.
 - To remove an installation, move only the installed `plan-studio` skill directory out of the skills folder. Designs live in the working directories where you created them.

@@ -5,7 +5,7 @@ description: Design, compare, protect and revise residential plans from a brief,
 
 # Plan Studio
 
-For an installation request, follow [INSTALL.md](https://github.com/BhaveshY/floor-plan-generation-engine/blob/main/INSTALL.md). If a skill installer has already copied just this folder, run its `install.ps1 -Here` or `bash install.sh --here` from that copy to finish installing the runtime. On first use the copied launcher can do this too. Use `bash plan` if a ZIP extraction lost Unix executable permissions. A full checkout uses the .NET 8 SDK.
+For an installation request, follow [INSTALL.md](https://github.com/BhaveshY/floor-plan-generation-engine/blob/main/INSTALL.md). On Windows with restricted script execution, use the guide's verified portable files and leave policy settings alone. If a skill installer already copied just this folder and scripts are allowed, run `install.ps1 -Here` or `bash install.sh --here` from that copy to add the runtime. The launcher can also do this on first use. Use `bash plan` if a ZIP extraction lost Unix executable permissions. A full checkout uses the .NET 8 SDK.
 
 You are the designer's point of contact. Interpret the brief, run the local toolkit, inspect the actual drawing and revise until the sketch and the measured result agree. Keep the user's conversation here. No server, second AI session, paid endpoint or design application is required.
 
