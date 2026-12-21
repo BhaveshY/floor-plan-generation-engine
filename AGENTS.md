@@ -8,15 +8,15 @@ to revise exactly the requested floor. The browser server is optional.
 ## What this is
 
 A .NET 8 solution that generates residential floor plans from JSON constraints
-or natural-language briefs, with a browser studio for editing and exporting them.
+or agent-interpreted briefs. Use the command line for generation. The browser is optional.
 
 - `FloorPlanGeneration/` — the core engine (no external dependencies). Corridor +
   unit-band layouts for building floors (`layoutMode: "multi_unit"`, default) and
   whole-apartment room layouts (`layoutMode: "single_dwelling"`).
 - `FloorPlanGeneration.Web/` — ASP.NET Core host + the vanilla-JS studio
   (`wwwroot/app.js`, `styles.css`, `index.html`). Stateless JSON API.
-- `FloorPlanGeneration.Cli/` — headless CLI for drawings, sites, changes and `--ai-manifest`.
-- `FloorPlanGeneration.Exchange/` — shared, validated building model and file writers.
+- `FloorPlanGeneration.Cli/` — headless solver, survey readers, site coordinator, shared review, export and `--ai-manifest`.
+- `FloorPlanGeneration.Exchange/` — geometry, room measurements, routes, building model and file writers.
   See [the handoff guide](docs/plan-handoff.md) and [verification commands](README.md#checking-the-studio-and-exports).
 - `FloorPlanGeneration.Tests/` — xUnit suite (engine + frontend contract tests).
 - `schemas/` — published input/output JSON Schemas. `samples/` — runnable inputs.
@@ -24,6 +24,8 @@ or natural-language briefs, with a browser studio for editing and exporting them
   that generates from briefs via the local server and bakes to contract layers;
   `test_fp_generate.py` exercises its full pipeline without Rhino
   (`python test_fp_generate.py` with the server running).
+
+The primary UI is the shared `FloorPlanGeneration.Cli/review.html`, `review.css` and `review.js`, served at the root and embedded offline. Bump the asset versions in `Review.cs` when changing them. The previous single-floor editor is at `/index.html`. Use the end-to-end workflows under [checking the studio and exports](README.md#checking-the-studio-and-exports) for the installed tools and the real browser.
 
 ## Running the optional editor
 

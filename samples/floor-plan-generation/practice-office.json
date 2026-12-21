@@ -1,0 +1,17 @@
+{
+  "schemaVersion": "plan-studio-office-1.0",
+  "name": "Residential study · millimetres",
+  "maximumWalkM": 40,
+  "minimumClearM": { "bedroom": 1.8 },
+  "drawing": {
+    "scale": 100,
+    "dimensions": "mm",
+    "roomStamp": "usable",
+    "doorSymbol": "dashed",
+    "cutMm": 0.6,
+    "detailMm": 0.18,
+    "labelMm": 2.2,
+    "minimumTextMm": 1.5,
+    "roomNames": { "bedroom": "SLEEP", "living": "LIVING", "kitchen": "KITCHEN", "bathroom": "BATH" }
+  }
+}

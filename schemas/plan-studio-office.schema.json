@@ -1,0 +1,114 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://bhaveshy.github.io/floor-plan-generation-engine/schemas/plan-studio-office.schema.json",
+  "title": "Plan Studio office limits and drawing conventions",
+  "type": "object",
+  "properties": {
+    "schemaVersion": {"const": "plan-studio-office-1.0"},
+    "name": {"type": "string", "maxLength": 100, "minLength": 1},
+    "priority": {
+      "enum": [
+        "balanced",
+        "family-access",
+        "access",
+        "daylight",
+        "usable-area",
+        "furniture",
+        "privacy",
+        "services",
+        "simplicity",
+        "circulation"
+      ]
+    },
+    "minimumClearM": {
+      "type": "object",
+      "propertyNames": {"type": "string", "maxLength": 120, "minLength": 1, "pattern": "^[a-zA-Z0-9_-]+$"},
+      "additionalProperties": {"type": "number", "exclusiveMinimum": 0}
+    },
+    "minimumUsableM2": {
+      "type": "object",
+      "propertyNames": {"type": "string", "maxLength": 120, "minLength": 1, "pattern": "^[a-zA-Z0-9_-]+$"},
+      "additionalProperties": {"type": "number", "exclusiveMinimum": 0}
+    },
+    "maximumWalkM": {"type": "number", "exclusiveMinimum": 0},
+    "maximumShaftGapM": {"type": "number", "minimum": 0},
+    "minimumGlazingRatio": {"type": "number", "minimum": 0, "maximum": 1},
+    "requireFurnitureFit": {"type": "boolean"},
+    "requirePrivacy": {"type": "boolean"},
+    "drawing": {
+      "type": "object",
+      "properties": {
+        "scale": {"type": "integer", "minimum": 20, "maximum": 500},
+        "dimensions": {"enum": ["mm", "cm", "m"]},
+        "roomStamp": {"enum": ["axis", "usable", "clear"]},
+        "doorSymbol": {"enum": ["arc", "leaf", "dashed"]},
+        "furniture": {"type": "boolean"},
+        "detailMm": {"type": "number", "minimum": 0.05, "maximum": 1},
+        "cutMm": {"type": "number", "minimum": 0.05, "maximum": 2},
+        "labelMm": {"type": "number", "minimum": 1, "maximum": 6},
+        "minimumTextMm": {"type": "number", "minimum": 0.5, "maximum": 6},
+        "roomNames": {
+          "type": "object",
+          "propertyNames": {"type": "string", "maxLength": 120, "minLength": 1, "pattern": "^[a-zA-Z0-9_-]+$"},
+          "additionalProperties": {"type": "string", "maxLength": 36, "minLength": 1}
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "library": {
+      "type": "object",
+      "propertyNames": {"type": "string", "maxLength": 120, "minLength": 1, "pattern": "^[a-zA-Z0-9_-]+$"},
+      "additionalProperties": {"$ref": "#/$defs/libraryUnit"},
+      "maxProperties": 128
+    }
+  },
+  "required": [],
+  "additionalProperties": false,
+  "$defs": {
+    "point": {
+      "type": "object",
+      "properties": {
+        "x": {"type": "number", "minimum": -1000000, "maximum": 1000000},
+        "y": {"type": "number", "minimum": -1000000, "maximum": 1000000}
+      },
+      "required": ["x", "y"],
+      "additionalProperties": false
+    },
+    "ring": {"type": "array", "items": {"$ref": "#/$defs/point"}, "minItems": 3, "maxItems": 512},
+    "libraryRoom": {
+      "type": "object",
+      "properties": {
+        "key": {"type": "string", "maxLength": 120, "minLength": 1, "pattern": "^[a-zA-Z0-9_-]+$"},
+        "use": {"type": "string", "maxLength": 120, "minLength": 1, "pattern": "^[a-zA-Z0-9_-]+$"},
+        "outline": {"$ref": "#/$defs/ring"}
+      },
+      "required": ["key", "use", "outline"],
+      "additionalProperties": false
+    },
+    "door": {
+      "type": "object",
+      "properties": {
+        "key": {"type": "string", "maxLength": 120, "minLength": 0, "pattern": "^[a-zA-Z0-9_-]*$"},
+        "kind": {"enum": ["door", "passage"]},
+        "at": {"$ref": "#/$defs/point"},
+        "width": {"type": "number", "minimum": 0.5, "maximum": 6},
+        "a": {"type": "string", "maxLength": 120, "minLength": 1},
+        "b": {"type": "string", "maxLength": 120, "minLength": 1}
+      },
+      "required": ["key", "kind", "at", "width", "a", "b"],
+      "additionalProperties": false
+    },
+    "libraryUnit": {
+      "type": "object",
+      "properties": {
+        "type": {"type": "string", "maxLength": 120, "minLength": 1, "pattern": "^[a-zA-Z0-9_-]+$"},
+        "outline": {"$ref": "#/$defs/ring"},
+        "rooms": {"type": "array", "items": {"$ref": "#/$defs/libraryRoom"}, "minItems": 1, "maxItems": 100},
+        "doors": {"type": "array", "items": {"$ref": "#/$defs/door"}, "minItems": 1, "maxItems": 256}
+      },
+      "required": ["type", "outline", "rooms", "doors"],
+      "additionalProperties": false
+    }
+  }
+}

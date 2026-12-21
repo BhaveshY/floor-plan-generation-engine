@@ -1,0 +1,69 @@
+{
+  "schemaVersion": "plan-studio-floor-2.0",
+  "id": "landing",
+  "name": "Alder House · Stair landing",
+  "outline": [
+    { "x": 0, "y": 0 },
+    { "x": 18, "y": 0 },
+    { "x": 18, "y": 14 },
+    { "x": 0, "y": 14 }
+  ],
+  "fixed": [
+    {
+      "id": "stair-a",
+      "kind": "stair",
+      "outline": [
+        { "x": 7, "y": 0 },
+        { "x": 9.4, "y": 0 },
+        { "x": 9.4, "y": 5 },
+        { "x": 7, "y": 5 }
+      ]
+    },
+    {
+      "id": "lift-a",
+      "kind": "lift",
+      "outline": [
+        { "x": 9.4, "y": 2.9 },
+        { "x": 11, "y": 2.9 },
+        { "x": 11, "y": 5 },
+        { "x": 9.4, "y": 5 }
+      ]
+    },
+    {
+      "id": "riser",
+      "kind": "shaft",
+      "outline": [
+        { "x": 9.4, "y": 0 },
+        { "x": 11, "y": 0 },
+        { "x": 11, "y": 2.9 },
+        { "x": 9.4, "y": 2.9 }
+      ]
+    }
+  ],
+  "circulation": [
+    {
+      "id": "lobby",
+      "kind": "landing",
+      "axis": [
+        { "x": 7, "y": 6.2 },
+        { "x": 11, "y": 6.2 }
+      ],
+      "width": 2.4
+    }
+  ],
+  "mix": {
+    "one_bed": 2,
+    "three_bed": 1
+  },
+  "variants": 3,
+  "grid": {
+    "x": [
+      7,
+      11
+    ],
+    "y": [
+      7.4
+    ],
+    "required": true
+  }
+}

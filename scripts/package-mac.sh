@@ -42,6 +42,8 @@ cp "$stage/web/wwwroot/fonts/InterVariable.woff2" "$folder/studio/wwwroot/fonts/
 cp -R "$stage/web/wwwroot/vendor" "$folder/studio/wwwroot/"
 cp scripts/start-studio.command "$folder/Start Studio.command"
 cp docs/plan-handoff.md "$folder/Read me.md"
+cp THIRD-PARTY-NOTICES.md "$folder/"
+cp -R licenses "$folder/"
 mkdir -p "$folder/plan-studio/agents"
 cp .agents/skills/plan-studio/{SKILL.md,plan} "$folder/plan-studio/"
 cp .agents/skills/plan-studio/agents/openai.yaml "$folder/plan-studio/agents/"
@@ -55,7 +57,7 @@ exec "$DOTNET_ROOT/dotnet" "$root/cli/FloorPlanGeneration.Cli.dll" "$@"
 LAUNCH
 chmod +x "$folder/floorplan-gen" "$folder/Start Studio.command" "$folder/runtime/dotnet"
 chmod +x "$folder/plan-studio/plan" "$folder/Install skill.command"
-"$folder/floorplan-gen" --sample apartment-120 --export model > "$stage/test.json"
+"$folder/floorplan-gen" --sample landing --bundle "$folder/Example" > "$stage/example.json"
 CODEX_HOME="$stage/codex" CLAUDE_CONFIG_DIR="$stage/claude" "$folder/Install skill.command" > "$stage/links.log"
 "$stage/codex/skills/plan-studio/plan" --sample courtyard --bundle "$stage/site" > "$stage/site.log"
 "$stage/claude/skills/plan-studio/plan" --input "$stage/site/design.plan.json" --level B/03 \

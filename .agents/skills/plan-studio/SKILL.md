@@ -1,44 +1,44 @@
 ---
 name: plan-studio
-description: Use Plan Studio to generate, check, compare or revise residential floor plans, apartment blocks and multi-building sites, and to produce dimensioned sketches, DXF and IFC from a brief or an existing Plan Studio project.
+description: Design, compare, protect and revise residential plans from a brief, DXF, IFC or Plan Studio project. Use for apartments, irregular floor plates, repeated floors and multi-building sites, including offline sketches and CAD handoff.
 ---
 
 # Plan Studio
 
-Run the launcher beside this file by absolute path from the user's project folder. Use `plan.cmd` on native Windows and `plan` on macOS or Linux. In the examples below, `plan` stands for that launcher. It reads JSON and runs locally without a browser, a model service or a CAD application. You interpret the brief and decide which design to show.
+You are the designer's point of contact. Interpret the brief, run the local toolkit, inspect the actual drawing and revise until the sketch and the measured result agree. Keep the user's conversation here. No server, second AI session, paid endpoint or design application is required.
 
-In Windows PowerShell, invoke the quoted path with `&`. For example, from the extracted Plan Studio folder use `& ".\.agents\skills\plan-studio\plan.cmd" --sample courtyard --bundle design-01`. Use `--output brief.json` when saving a sample and write JSON as UTF-8. Leave the packaged runtime and samples unchanged.
+Use the launcher beside this file by absolute path from the user's working directory. `plan` below means `plan` on macOS and Linux or `plan.cmd` in native Windows PowerShell. Invoke quoted paths with `&` in PowerShell. Write UTF-8 files. Save each run in a new directory. Never modify the bundled examples or put user data in this skill.
 
-## From brief to sketch
+## Start with the user's material
 
-- For an apartment, start from `plan --write-sample apartment-120`. Replace the sample's name, footprint, room counts, exposure, unit type, area bounds, minimum room sizes and optional requests with the actual brief. Dimensions are wall axes in metres. The plate is a closed ring, +Y is local north. Keep `connectedPlan` true. Single apartments currently use rectangles and support studios through four bedrooms.
-- For a multi-unit floor with a given mix, use a floor from `plan --write-sample courtyard`. For a study without fixed counts, `rectangular-core`, `l-shaped-core` and `moderately-irregular-core` are available. See `plan --print-input-schema` for field names.
-- For multiple storeys or buildings, use the whole `courtyard` example. Define one plan per distinct floor in `plans`. Each building lists its levels from ground up, with x, y, optional baseElevation, floorHeight and counterclockwise rotation in quarter turns (0/90/180/270 degrees). Use strict multi-unit plates with exact counts of studios through four-bedroom homes, one straight hall per floor, aligned blocking cores and explicit doors to them. Exterior corridor doors belong on the ground floor. A repeated type is solved once. Directions in room edits are local to the floor.
-- For a larger example, use `plan --write-sample garden-district`. The terrace floors mix `studio`, `one_bed`, `two_bed`, `three_bed` and `four_bed`. Three- and four-bedroom bays include two bathrooms, a private hall and an open kitchen. Specify a hall room rule for a different width from the general room minimum. Check these assumptions against the brief.
-- Keep fixed dimensions, cores and mandatory counts. State material assumptions. If a request cannot be represented or fitted, explain the conflict and offer a concrete adjustment. Do not silently relax requirements or use a demonstration plate as the user's site.
+- If the user supplies `design.plan.json`, continue from that exact save. For `request.json` check the focus, scope and note. A comment describes intent for you to interpret. Translate it to typed operations. `--request` checks the basis and executes only the typed instructions. A true `agentNotePending` means you must address the prose separately.
+- For existing drawings, run `plan --survey source.ifc --bundle survey` or `plan --survey floor.dxf --bundle survey`. Inspect `survey.svg` and `survey.json`. Select a unique IFC level using `--storey "Level 1"`. Map CAD layers with e.g. `--layer outline=BOUNDARY`. Confirm a known dimension before overriding `--units mm`. Review missing or uncertain geometry and complete the returned `brief.json` with actual counts, access and constraints.
+- From text, run `plan --write-sample landing --output brief.json`. Replace the example with the user's dimensions, orientation, voids, circulation, core positions and apartment mix. State consequential assumptions. Keep stated dimensions and fixed items exact. A sample is an example, never the user's site.
+- Pick `apartment-120` for one connected rectangular home. Use `landing`, `gallery`, `bent` or `court` for polygon floors, `terrace` for twenty double-loaded corridor options, `campus` for several building types with a split wing, or `riverside` for a large repeated schedule.
+- Inspect `checks.reviewFloorTypes` and the selected rooms in the affected `assessment.json` files. If a corridor study cannot fit the furniture, offer a fresh layout. Survey its DXF or IFC and reuse the verified shell, mix, routes and fixed elements. Confirm entrance positions, office rules and protected decisions before changing the layout.
+- Read `--ai-manifest` and the relevant `--print-floor-schema`, `--print-site-schema`, `--print-office-schema`, `--print-request-schema` or `--print-input-schema` when needed. Use `--bundle` for floor, project and site workflows. Distances are in local metres. Right is +X and up is +Y.
 
-Write a small input JSON file or pipe it to the tool. Use a fresh destination every time.
-
-```sh
-plan --input brief.json --bundle design-01
-plan --input design-01/design.plan.json --variant-id variant-02 --bundle option-02
-```
-
-Read the JSON report and diagnostics. Check counts, areas, access, room proportions, orientation, conflicts and the actual drawing against the request. Inspect alternatives when they matter. The score is a heuristic. Report any unmet constraint. A failed run leaves the previous design intact.
-
-Show the drawing in chat. Prefer the self-contained `index.html` where interactive HTML is supported. Otherwise show `plan.svg` or `site.svg` (rasterize a copy for a PNG-only client) and link the review. The user can select a building, floor, apartment or room and copy a focused request. Keep `design.plan.json` for further work. CAD handoff files are `plan.ifc` and `plan.dxf`, or `site.ifc` plus `plans/<type>/plan.dxf`. Drawings and floor models use local axes, site IFC applies the placements.
-
-## Follow-up edits
-
-Start with the latest saved project. Use the room ID from the selected floor's `plan.model.json` or a unique room label. Only use IDs present in that plan. A positive offset grows a room outward through its chosen side. A negative offset shrinks it. A door ID moves along the host toward +X or +Y. Repeat `--move` in one command for related changes.
+## Compare and refine
 
 ```sh
-plan --input design-01/design.plan.json --move "Bedroom 1.east=0.30" --bundle design-02
-plan --input site-01/design.plan.json --level B/03 --move unit-north-08-bedroom-3.west=0.30 --bundle site-02
+plan --input brief.json --priority furniture --bundle draft
+plan --input draft/design.plan.json --keep cores --keep unit-01 --bundle fixed
+plan --input fixed/design.plan.json --priority access --bundle study
 ```
 
-A site edit changes just the named storey. Check `delta.rooms` and `delta.doors` in the report. Explain the effect on adjacent rooms and show the revised sketch. If the user edited the latest individual floor in Studio, reattach that checked save with `plan --input site-02/design.plan.json --level B/03 --apply-floor edited.plan.json --bundle site-03`. This replaces the floor's edits. Confirm that the save includes the work to keep.
+Read stdout JSON, `assessment.json` and `print.json`. Inspect the actual SVG at floor and room scales. Check counts, entrances, privacy, room fit, daylight proxies, adjacent changes and scale. Compare distinct feasible options using the user's goal and explain the biggest trade-off in numbers. Never describe a furniture miss as a pass. Access measures the common route from a home entrance to a core door. Real egress, accessibility, daylight, services and structure require professional review.
 
-For new program requirements, revise the underlying input and solve a fresh alternative. Never reapply stale coordinates to a regenerated layout. Preserve unaffected work.
+- Keep rooms, apartments, wall or opening IDs, `cores`, `circulation`, `grid`, `facade` including openings, or `outline` alone. Repeat `--keep`. Only use `--release` when requested. A failed operation leaves the approved folder intact. Read `diagnostics` and `evidence`. Offer measured alternatives if available. State search limits and missing evidence.
+- For a geometry change use `moves.json`, keyed by room. Each guide gives `target` and the movement vector on the drawing. Multiply the intended signed metres along that vector by `sign` for the command. Alternatively `--move "Bedroom 1.east=0.30"` grows a room eastward. A door ID moves along the host. A polygon wall ID moves along its left normal. Use identifiers from the current plan.
+- Set absolute programme counts with repeated `--mix two_bed=3`. For a single polygon home use `--convert unit-02=two_bed`. Include protected homes in the total. For approved types use `--approve unit-01=type-a`, then `--office approved/office.json --use unit-01=type-a` on a matching bay. Append `~` for a mirror. Follow the office's own standards when supplied.
+- For a site, use one definition per distinct floor. Inspect `coordination.json` for placements, elevations, shafts, wet areas, orientation and unresolved checks. Use `--level B/03`, `--level B/03-07`, `--level "B/*"` or `--level type/typical`. Preview multi-level edits, verify the addresses and repeat the same command with `--bundle next`. Check the original project for unintended changes.
 
-The output is a residential design study. Furniture is indicative. Cores reserve space for stairs and lifts. Geometry checks do not certify egress, accessibility, structure or local approvals.
+```sh
+plan --input first/design.plan.json --level B/03-07 --variant-id variant-02 --keep cores --preview
+plan --input first/design.plan.json --level B/03-07 --variant-id variant-02 --keep cores --bundle next
+plan --input next/design.plan.json --request request.json --bundle revised
+```
+
+## Show the result
+
+Show the sketch in the conversation. Use `index.html` for interactive review, or show `plan.svg` or `site.svg` with a link to the offline review. For a site, link the selected floor under `plans/<floorType>/`. Include `changes.svg` for revisions, inspect `changes.json` and explain the effect on neighbours and totals. Give the user a short answer in their units. Keep the whole folder, especially `design.plan.json`. Provide the checked IFC and DXF when requested. Native RVT and VWX editing and host reload remain separate checks.

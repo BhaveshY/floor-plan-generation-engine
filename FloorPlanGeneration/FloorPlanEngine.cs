@@ -1381,7 +1381,7 @@ namespace FloorPlanGeneration
             AssignExternalIds(variant, projectId);
         }
 
-        private static void AssignExternalIds(LayoutVariant variant, string projectId)
+        internal static void AssignExternalIds(LayoutVariant variant, string projectId)
         {
             string variantId = string.IsNullOrWhiteSpace(variant.VariantId) ? "variant" : variant.VariantId;
             variant.ExternalId = BuildExternalId(projectId, "variants", variantId);

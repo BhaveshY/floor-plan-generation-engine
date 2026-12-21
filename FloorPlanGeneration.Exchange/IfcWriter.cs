@@ -26,12 +26,12 @@ internal sealed class IfcWriter(TextWriter step, string projectId)
     public static string Write(BuildingModel model)
     {
         using StringWriter text = new StringWriter(CultureInfo.InvariantCulture);
-        IfcWriter writer = new IfcWriter(text, model.ProjectId) { _scope = model.VariantId };
+        IfcWriter writer = new IfcWriter(text, model.ProjectId) { _scope = "floor" };
         string site = writer.Begin(model.ProjectName, out string siteAt);
         string buildingAt = writer.Place(siteAt, 0, 0, 0);
         string building = writer.Add($"IFCBUILDING({writer.Root("building", "Building")},$,{buildingAt},$,$,.ELEMENT.,$,$,$)");
         writer.Aggregate("building", site, building);
-        writer.Aggregate("level", building, writer.Floor(model, buildingAt, "Level 01", 0, model.StoreyHeight, false));
+        writer.Aggregate("level", building, writer.Floor(model, buildingAt, "Level 01", 0, model.StoreyHeight, model.Routes.Count != 0));
         writer.End();
         return text.ToString();
     }
@@ -42,25 +42,43 @@ internal sealed class IfcWriter(TextWriter step, string projectId)
     {
         string site = Begin(name, out string siteAt);
         List<string> blocks = new List<string>();
-        foreach (BuildingStack block in buildings)
+        foreach (IGrouping<string, BuildingStack> family in buildings.GroupBy(b => b.WingOf ?? b.Id))
         {
-            _scope = block.Id;
-            (int dx, int dy) = block.Rotation switch { 0 => (1, 0), 90 => (0, 1), 180 => (-1, 0), 270 => (0, -1), _ => throw new ExchangeException("Angle") };
-            string origin = Add($"IFCCARTESIANPOINT(({N(block.X)},{N(block.Y)},{N(block.BaseElevation)}))");
-            string direction = Add($"IFCDIRECTION(({N(dx)},{N(dy)},0.))");
-            string axis = Add($"IFCAXIS2PLACEMENT3D({origin},{_z},{direction})");
-            string at = Add($"IFCLOCALPLACEMENT({siteAt},{axis})");
-            string building = Add($"IFCBUILDING({Root("building", block.Id)},$,{at},$,$,.ELEMENT.,$,$,$)");
+            _scope = family.Key;
+            BuildingStack root = family.Single(b => b.Id == family.Key);
+            double angle = (root.AngleDegrees ?? root.Rotation) * Math.PI / 180;
+            string Placement(string parent, double x, double y, double z, double degrees)
+            {
+                double radians = degrees * Math.PI / 180;
+                string origin = Add($"IFCCARTESIANPOINT(({N(x)},{N(y)},{N(z)}))");
+                string direction = Add($"IFCDIRECTION(({N(Math.Cos(radians))},{N(Math.Sin(radians))},0.))");
+                string axis = Add($"IFCAXIS2PLACEMENT3D({origin},{_z},{direction})");
+                return Add($"IFCLOCALPLACEMENT({parent},{axis})");
+            }
+            string at = Placement(siteAt, root.X, root.Y, root.BaseElevation, root.AngleDegrees ?? root.Rotation);
+            string building = Add($"IFCBUILDING({Root("building", root.Id)},$,{at},$,$,.ELEMENT.,$,$,$)");
             blocks.Add(building);
             List<string> levels = new List<string>();
-            for (int i = 0; i < block.Floors.Count; i++)
+            foreach (BuildingStack block in family)
             {
-                string number = (i + 1).ToString("00", CultureInfo.InvariantCulture);
-                _scope = block.Id + "/" + number;
-                BuildingModel model = block.Floors[i];
-                levels.Add(Floor(model, at, block.Id + " / " + number, i * block.FloorHeight, block.FloorHeight - model.Slab.Depth, true));
+                double x = block.X - root.X, y = block.Y - root.Y;
+                double turn = (block.AngleDegrees ?? block.Rotation) - (root.AngleDegrees ?? root.Rotation);
+                double z = 0;
+                for (int i = 0; i < block.Floors.Count; i++)
+                {
+                    string number = (i + 1).ToString("00", CultureInfo.InvariantCulture);
+                    _scope = block.Id + "/" + number;
+                    BuildingModel model = block.Floors[i];
+                    double h = block.Heights?[i] ?? block.FloorHeight;
+                    double above = block.Floors[Math.Min(i + 1, block.Floors.Count - 1)].Slab.Depth;
+                    double elevation = block.BaseElevation - root.BaseElevation + z;
+                    string? placed = block == root ? null : Placement(at, x * Math.Cos(angle) + y * Math.Sin(angle),
+                        y * Math.Cos(angle) - x * Math.Sin(angle), elevation, turn);
+                    levels.Add(Floor(model, at, block.Id + " / " + number, elevation, h - above, true, placed));
+                    z += h;
+                }
             }
-            _scope = block.Id;
+            _scope = family.Key;
             Aggregate("levels", building, string.Join(",", levels));
         }
         _scope = "";
@@ -98,9 +116,9 @@ internal sealed class IfcWriter(TextWriter step, string projectId)
         return site;
     }
 
-    private string Floor(BuildingModel model, string buildingAt, string name, double elevation, double clearHeight, bool includeZones)
+    private string Floor(BuildingModel model, string buildingAt, string name, double elevation, double clearHeight, bool includeZones, string? placement = null)
     {
-        _level = Place(buildingAt, 0, 0, elevation);
+        _level = placement ?? Place(buildingAt, 0, 0, elevation);
         _clearHeight = clearHeight;
         _products.Clear();
         _openings = model.Openings.ToLookup(o => o.HostWall);
@@ -109,18 +127,21 @@ internal sealed class IfcWriter(TextWriter step, string projectId)
         string slab = Shape(Profile(model.Slab.Outer, model.Slab.Holes), model.Slab.Depth);
         _products.Add(Add($"IFCSLAB({Root("slab", "Floor slab")},$,{slabAt},{slab},'slab-01',.FLOOR.)"));
         foreach (ModelWall wall in model.Walls) AddWall(wall);
+        AddReferences(model);
         string elements = string.Join(",", _products);
         Add($"IFCRELCONTAINEDINSPATIALSTRUCTURE({Root("contain")},({elements}),{level})");
 
         List<string> rooms = new List<string>();
         IEnumerable<PlanSpace> spaces = model.Spaces;
-        if (includeZones) spaces = spaces.Concat(model.Zones.Where(z => z.Kind is "core" or "stair" or "lift" or "shaft" or "corridor"));
+        if (includeZones) spaces = spaces.Concat(model.Zones.Where(z => WalkNetwork.Vertical(z) || WalkNetwork.Common(z) ||
+            z.Kind is "shaft" or "column" or "service"));
         foreach (PlanSpace room in spaces)
         {
             string at = Place(_level, 0, 0, 0);
             string body = Shape(Profile(room.Boundary), clearHeight);
-            string exposure = room.Kind == "balcony" ? ".EXTERNAL." : ".INTERNAL.";
-            string space = Add($"IFCSPACE({Root("space/" + room.Id, room.Id)},{Q(room.Kind)},{at},{body},{Q(room.Label)},.ELEMENT.,{exposure},0.)");
+            string exposure = room.Kind is "balcony" or "gallery" ? ".EXTERNAL." : ".INTERNAL.";
+            string label = Q(room.Label ?? room.Kind);
+            string space = Add($"IFCSPACE({Root("space/" + room.Id, room.Id)},{Q(room.Kind)},{at},{body},{label},.ELEMENT.,{exposure},0.)");
             rooms.Add(space);
             string area = Add($"IFCPROPERTYSINGLEVALUE('NominalArea',$,IFCAREAMEASURE({N(room.Area)}),$)");
             if (room.UnitId == null) continue;
@@ -132,14 +153,66 @@ internal sealed class IfcWriter(TextWriter step, string projectId)
         return level;
     }
 
+    // Keep guide lines on their own layers. A real IfcGrid needs both axis families.
+    // Represent a single family as an annotation instead of inventing a cross-axis.
+    private void AddReferences(BuildingModel model)
+    {
+        string Shape2D(string name, string layer, IEnumerable<string> curves)
+        {
+            string set = Add($"IFCGEOMETRICCURVESET(({string.Join(",", curves)}))");
+            string rep = Add($"IFCSHAPEREPRESENTATION({_context},{Q(name)},'GeometricCurveSet',({set}))");
+            Add($"IFCPRESENTATIONLAYERASSIGNMENT({Q(layer)},$,({rep}),$)");
+            return Add($"IFCPRODUCTDEFINITIONSHAPE($,$,({rep}))");
+        }
+
+        void Guide(string key, string kind, IEnumerable<string> lines)
+        {
+            string shape = Shape2D("Annotation", kind, lines);
+            string place = Place(_level, 0, 0, 0);
+            _products.Add(Add($"IFCANNOTATION({Root("guide/" + key, kind)},{Q(kind)},{place},{shape})"));
+        }
+
+        if (model.Grid.Count > 0)
+        {
+            List<string> u = new(), v = new();
+            foreach (Axis2 grid in model.Grid)
+                (grid.A.X == grid.B.X ? u : v).Add(Polyline(new[] { grid.A, grid.B }));
+            if (u.Count == 0 || v.Count == 0) Guide("grid", "PS-GRID", u.Concat(v));
+            else
+            {
+                string Axes(string prefix, List<string> family) => string.Join(",", family.Select((line, i) =>
+                    Add($"IFCGRIDAXIS({Q(prefix + (i + 1).ToString(CultureInfo.InvariantCulture))},{line},.T.)")));
+                string shape = Shape2D("GridAxes", "A-GRID", u.Concat(v));
+                string place = Place(_level, 0, 0, 0);
+                _products.Add(Add($"IFCGRID({Root("grid", "Axes")},$,{place},{shape},({Axes("X", u)}),({Axes("Y", v)}),$)"));
+            }
+        }
+        for (int i = 0; i < model.Routes.Count; i++)
+        {
+            DrawingRoute route = model.Routes[i];
+            string key = "route/" + i.ToString(CultureInfo.InvariantCulture);
+            Guide(key, route.Layer(i), new[] { Polyline(route.Axis) });
+            if (route.Outline != null) Guide(key + "/edge", route.Layer(i) + "-EDGE", new[] { Polyline(Geo.Outline(Geo.Poly(route.Outline))) });
+        }
+    }
+
     private void AddWall(ModelWall wall)
     {
-        double length = wall.Run.Length;
-        string at = Place(_level, wall.Start.X, wall.Start.Y, 0, wall.Run.Vertical);
+        Axis2 frame = wall.Frame();
+        double length = frame.Length;
+        string at;
+        if (frame.X == 1 || frame.Y == 1) at = Place(_level, wall.Start.X, wall.Start.Y, 0, frame.Y == 1);
+        else
+        {
+            string start = Add($"IFCCARTESIANPOINT(({N(wall.Start.X)},{N(wall.Start.Y)},0.))");
+            string direction = Add($"IFCDIRECTION(({N(frame.X)},{N(frame.Y)},0.))");
+            string location = Add($"IFCAXIS2PLACEMENT3D({start},{_z},{direction})");
+            at = Add($"IFCLOCALPLACEMENT({_level},{location})");
+        }
         string path = Polyline(new[] { new Point2(0, 0), new Point2(length, 0) });
         string axis = Add($"IFCSHAPEREPRESENTATION({_context},'Axis','Curve2D',({path}))");
-        string profile = Rectangle(wall.Body.Length, wall.Thickness);
-        string shape = Body(Extrude(profile, wall.Kind == "balcony_guard" ? wall.Height : _clearHeight, -wall.StartExtension, 0), axis);
+        string profile = wall.Bevel ? Profile(wall.Profile(local: true)) : Rectangle(length + wall.StartExtension + wall.EndExtension, wall.Thickness);
+        string shape = Body(Extrude(profile, wall.Kind == "balcony_guard" ? wall.Height : _clearHeight, wall.Bevel ? 0 : -wall.StartExtension, 0), axis);
         string id = Add($"IFCWALLSTANDARDCASE({Root("wall/" + wall.Id, wall.Kind)},$,{at},{shape},{Q(wall.Id)})");
         _products.Add(id);
         if (!_layers.TryGetValue((wall.Kind, wall.Thickness), out string? set))
@@ -153,7 +226,7 @@ internal sealed class IfcWriter(TextWriter step, string projectId)
         Add($"IFCRELASSOCIATESMATERIAL({Root("material/" + wall.Id)},({id}),{use})");
         foreach (ModelOpening cut in _openings[wall.Id])
         {
-            double from = wall.Run.Along(cut.Location) - wall.Run.Lo - cut.Width * 0.5;
+            double from = frame.Along(cut.Location) - cut.Width * 0.5;
             string local = Place(at, from, 0, cut.Sill);
             string body = Shape(Rectangle(cut.Width, wall.Thickness + 0.04), cut.Height);
             string opening = Add($"IFCOPENINGELEMENT({Root("void/" + cut.Id, cut.Kind)},'Opening',{local},{body},{Q(cut.Id)})");

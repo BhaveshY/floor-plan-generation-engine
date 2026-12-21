@@ -15,12 +15,13 @@ namespace FloorPlanGeneration.Cli;
 internal sealed class PlanProblem(string code, string message, string field = "") : Exception(message)
 {
     public string Code => code;
+    public object Evidence { get; init; }
     public string SourceId => field ?? "";
 }
 
 // This is the same document the browser saves. A change targets the exact
 // original geometry, not just a variant number which might be reused later.
-internal sealed class StudioProject
+internal sealed partial class StudioProject
 {
     public const string Version = "floor-plan-project-1.0";
     public const int EditVersion = 3;
@@ -31,6 +32,9 @@ internal sealed class StudioProject
     public string SelectedVariantId { get; set; }
     public int EditsVersion { get; set; }
     public List<PlanChange> Changes { get; set; }
+    public List<string> Ancestors { get; set; }
+    private string _loadedBasis;
+    private DrawingStandard _loadedStyle;
     [JsonIgnore] public BuildingModel Before { get; private set; }
     [JsonIgnore] public Revision Delta { get; private set; }
 
@@ -60,28 +64,48 @@ internal sealed class StudioProject
 
     public void CheckFormat()
     {
-        if (SchemaVersion != Version || EditsVersion != EditVersion || Input == null || string.IsNullOrWhiteSpace(SelectedVariantId) ||
+        if (SchemaVersion != Version || EditsVersion != EditVersion || (Input == null) == (Blueprint == null) || string.IsNullOrWhiteSpace(SelectedVariantId) ||
+            Blueprint != null && (Fitted != null || Changes?.Count != 0) ||
             Changes == null || Changes.Count > 20 || Changes.Any(c => c?.Edits == null || string.IsNullOrEmpty(c.VariantId)) ||
             Changes.Select(c => c.VariantId).Distinct().Count() != Changes.Count)
             throw new PlanProblem("project.invalid", "Open a Studio project with its original input, selection and edit version.", "changes");
+        if (Ancestors is { Count: > 32 } || Ancestors?.Any(a => a == null || a.Length != 64 || !a.All(char.IsAsciiHexDigit)) == true)
+            throw new PlanProblem("project.history", "Use the unmodified revision history of a saved project.");
+        _loadedBasis = FloorBasis();
+        _loadedStyle = Office?.Drawing;
     }
 
-    public string SaveBundle(string folder, LayoutVariant selected, EngineOutput output)
+    // Take the basis on load, before any changes to the brief, locks, fitted homes or chosen option.
+    internal string FloorBasis() => Locked.Hash(Blueprint != null
+        ? JsonSerializer.Serialize(new { Blueprint, SelectedVariantId, Protected, Office }, Json)
+        : JsonSerializer.Serialize(new { Input, SelectedVariantId, Changes, Fitted, Protected, Office }, Json));
+
+    private void SaveSelection(string variantId)
+    {
+        SelectedVariantId = variantId;
+        if (_loadedBasis != null && _loadedBasis != FloorBasis())
+            Ancestors = (Ancestors ?? new()).Append(_loadedBasis).TakeLast(32).ToList();
+    }
+
+    public string SaveBundle(string folder, LayoutVariant selected, EngineOutput output, Action<object> browser = null)
     {
         SelectedVariantId = selected.VariantId;
-        BuildingModel model = PlanExchange.Build(Input, selected);
+        BuildingModel model = Study.Choice;
         return Publish(folder, (pending, destination) =>
         {
-            WriteFiles(pending, model, true);
-            Review.Single(pending, this, model);
+            WriteFiles(pending, model, true, browser != null);
+            Review.Single(pending, this, model, browser);
             return JsonSerializer.Serialize(new
             {
-                status = "succeeded", directory = destination, review = "index.html", sketch = "plan.svg", selectedVariantId = SelectedVariantId,
-                edited = Changes.Any(c => c.VariantId == SelectedVariantId), checksPassed = selected.Validation.Passed,
+                status = "succeeded", directory = destination, review = "index.html", sketch = "plan.svg", assessment = "assessment.json",
+                selectedVariantId = SelectedVariantId,
+                edited = Delta != null || Changes.Any(c => c.VariantId == SelectedVariantId) || Fitted?.Any(f => f.VariantId == SelectedVariantId) == true,
+                checksPassed = selected.Validation.Passed,
                 areaM2 = selected.Metrics.GrossArea, units = selected.Units.Count, delta = Delta,
                 rooms = selected.Rooms.GroupBy(r => r.RoomType).ToDictionary(g => g.Key, g => g.Count()),
                 requested = Input.GenerationSettings.VariantCount,
-                alternatives = output.Variants.Where(v => v.Validation.Passed).Select(v => new
+                Study.Priority, Study.Feasible, Study.Options, kept = Protected?.Select(p => p.Id),
+                alternatives = output.Variants.Where(v => Study.All.Any(p => p.Feasible && p.Model.VariantId == v.VariantId)).Select(v => new
                 {
                     v.VariantId, v.Metrics.Score,
                     hallM2 = Math.Round(v.Metrics.CorridorArea + v.Rooms.Where(r => r.RoomType is "foyer" or "hall").Sum(r => r.Area), 2),
@@ -92,18 +116,39 @@ internal sealed class StudioProject
         });
     }
 
-    public void WriteFiles(string folder, BuildingModel model, bool includeIfc)
+    public void WriteFiles(string folder, BuildingModel model, bool includeIfc, bool preview = false)
     {
         byte[] project = JsonSerializer.SerializeToUtf8Bytes(this, Json);
         if (project.Length > MaxBytes || JsonSerializer.SerializeToUtf8Bytes(Input, Json).Length > 256 * 1024)
             throw new ExchangeException("The design exceeds Studio's project or input limit.");
         Directory.CreateDirectory(folder);
         File.WriteAllBytes(Path.Combine(folder, "design.plan.json"), project);
+        if (Office != null) File.WriteAllBytes(Path.Combine(folder, "office.json"), JsonSerializer.SerializeToUtf8Bytes(Office, Json));
+        File.WriteAllBytes(Path.Combine(folder, "moves.json"), JsonSerializer.SerializeToUtf8Bytes(MoveGuide.For(model, Blueprint != null), Json));
+        if (Study != null)
+        {
+            File.WriteAllBytes(Path.Combine(folder, "assessment.json"), JsonSerializer.SerializeToUtf8Bytes(Study, Json));
+            foreach (TestedPlan alternative in Study.Shortlist.Skip(1))
+            {
+                string name = alternative.Model.VariantId;
+                if (!name.All(c => char.IsAsciiLetterOrDigit(c) || c == '-')) throw new ExchangeException("Invalid variant ID.");
+                File.WriteAllText(Path.Combine(folder, name + ".svg"), PlanExchange.Render(alternative.Model, "svg").Text);
+            }
+        }
         foreach (string format in new[] { "svg", "model", "dxf", "ifc" })
         {
-            if (format == "ifc" && !includeIfc) continue;
+            if (format == "ifc" && !includeIfc || preview && format != "svg") continue;
             ExchangeFile file = PlanExchange.Render(model, format);
             File.WriteAllText(Path.Combine(folder, "plan." + file.Extension), file.Text);
+            if (format != "svg") continue;
+            (string print, SheetReport report) = SheetReport.Print(file.Text, model.Style ?? new());
+            File.WriteAllText(Path.Combine(folder, "print.svg"), print);
+            File.WriteAllBytes(Path.Combine(folder, "print.json"), JsonSerializer.SerializeToUtf8Bytes(report, Json));
+            if (Before == null) continue;
+            string original = PlanExchange.Render(Before, "svg").Text;
+            File.WriteAllText(Path.Combine(folder, "previous.svg"), original);
+            File.WriteAllText(Path.Combine(folder, "changes.svg"), RevisionSheet.Draw(Before, original, model, file.Text));
+            File.WriteAllBytes(Path.Combine(folder, "changes.json"), JsonSerializer.SerializeToUtf8Bytes(Delta, Json));
         }
     }
 
@@ -130,6 +175,7 @@ internal sealed class StudioProject
     {
         if (SelectedVariantId != null && !output.Variants.Any(v => v.VariantId == SelectedVariantId))
             throw new PlanProblem("project.selection", "The saved alternative cannot be regenerated.", "selectedVariantId");
+        RestoreFits(output);
         foreach (PlanChange change in Changes)
         {
             LayoutVariant v = output.Variants.Find(choice => choice.VariantId == change.VariantId);
@@ -155,12 +201,16 @@ internal sealed class StudioProject
             change.Edits.Apply(plan);
         }
         CheckEdit(plan);
-        CompareWith(before, plan);
+        CompareWith(before, PlanExchange.Build(Input, plan));
     }
 
-    public void CompareWith(BuildingModel before, LayoutVariant plan)
+    public void CompareWith(BuildingModel before, BuildingModel plan)
     {
-        Before = before;
+        Before = before with
+        {
+            Style = before.Style ?? _loadedStyle,
+            Measurements = before.Measurements ?? FloorMeasures.Evaluate(before).Rooms.ToDictionary(r => r.Id)
+        };
         Delta = Revision.Compare(before, plan);
     }
 
@@ -192,25 +242,35 @@ internal sealed record ChangedRoom(string Id, string UnitId, string Label, doubl
 internal sealed record ChangedDoor(string Id, string UnitId, Point2 Previous, Point2 Location);
 internal sealed record Revision(List<ChangedRoom> Rooms, List<ChangedDoor> Doors)
 {
-    public static Revision Compare(BuildingModel before, LayoutVariant plan)
+    public List<string> Added { get; } = new();
+    public List<string> Removed { get; } = new();
+    public List<string> Modified { get; } = new();
+    public static Revision Compare(BuildingModel before, BuildingModel plan)
     {
         Revision result = new Revision(new List<ChangedRoom>(), new List<ChangedDoor>());
+        static Dictionary<string, string> Objects(BuildingModel model) =>
+            model.Spaces.Concat(model.Zones).Select(r => (Id: r.Id, Key: Locked.Space(r)))
+                .Concat(model.Walls.Select(w => (w.Id, Locked.Wall(w))))
+                .Concat(model.Openings.Select(o => (o.Id, Locked.Opening(o)))).ToDictionary(x => x.Item1, x => x.Item2);
+        Dictionary<string, string> a = Objects(before), b = Objects(plan);
+        result.Added.AddRange(b.Keys.Except(a.Keys));
+        result.Removed.AddRange(a.Keys.Except(b.Keys));
+        result.Modified.AddRange(b.Keys.Where(k => a.TryGetValue(k, out string old) && old != b[k]));
         Dictionary<string, PlanSpace> spaces = before.Spaces.ToDictionary(s => s.Id);
-        foreach (RoomLayout room in plan.Rooms)
+        foreach (PlanSpace room in plan.Spaces)
         {
-            PlanSpace original = spaces[room.Id];
-            if (!original.Boundary.Zip(room.Polygon.Points).All(p => p.First.EqualsWithin(p.Second, 0.000001)))
-                result.Rooms.Add(new ChangedRoom(room.Id, room.UnitId, room.PlanLabel, Math.Round(original.Area, 4), Math.Round(room.Area, 4)));
+            spaces.TryGetValue(room.Id, out PlanSpace original);
+            if (original == null || Locked.Space(original) != Locked.Space(room))
+                result.Rooms.Add(new ChangedRoom(room.Id, room.UnitId, room.Label, Math.Round(original?.Area ?? 0, 4), Math.Round(room.Area, 4)));
         }
+        foreach (PlanSpace room in before.Spaces.Where(r => !b.ContainsKey(r.Id)))
+            result.Rooms.Add(new ChangedRoom(room.Id, room.UnitId, room.Label, Math.Round(room.Area, 4), 0));
         Dictionary<string, ModelOpening> openings = before.Openings.ToDictionary(o => o.Id);
-        foreach (DoorOpening door in plan.DoorsOpenings)
+        foreach (ModelOpening door in plan.Openings.Where(o => o.Kind != "window"))
         {
-            Point2 previous = openings[door.Id].Location;
-            if (!previous.EqualsWithin(door.Location, 0.000001))
-            {
-                string room = door.ConnectsSpaces.FirstOrDefault(spaces.ContainsKey);
-                result.Doors.Add(new ChangedDoor(door.Id, room == null ? null : spaces[room].UnitId, previous, door.Location));
-            }
+            if (!openings.TryGetValue(door.Id, out ModelOpening old) || old.Location.EqualsWithin(door.Location, .000001)) continue;
+            string room = door.ConnectsSpaces.FirstOrDefault(spaces.ContainsKey);
+            result.Doors.Add(new ChangedDoor(door.Id, room == null ? null : spaces[room].UnitId, old.Location, door.Location));
         }
         return result;
     }

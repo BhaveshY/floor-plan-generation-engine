@@ -19,38 +19,92 @@ internal sealed class DxfWriter(BuildingModel model)
         ("A-SPACE", 9), ("A-ZONE", 8), ("A-LABEL", 7), ("A-DIMS", 8)
     };
 
+    private static string? FixedLayer(PlanSpace zone) => zone.Kind switch
+    {
+        "core" => "S-CORE", "stair" => "S-STAIR", "lift" => "S-LIFT", "shaft" => "S-SHAFT", "column" => "S-COLS",
+        "service" => "S-SERVICE", _ => null
+    };
+
     public string Write()
     {
         Bounds2 bounds = new Polygon2("", model.Slab.Outer).Bounds();
         Codes(0, "SECTION", 2, "HEADER", 9, "$ACADVER", 1, "AC1015", 9, "$INSUNITS", 70, 6, 9, "$MEASUREMENT", 70, 1);
         Codes(9, "$EXTMIN", 10, bounds.MinX - 1.5, 20, bounds.MinY - 1.5, 30, 0);
         Codes(9, "$EXTMAX", 10, bounds.MaxX + 1.5, 20, bounds.MaxY + 1.5, 30, 0, 0, "ENDSEC");
-        Codes(0, "SECTION", 2, "TABLES", 0, "TABLE", 2, "LTYPE", 5, "1", 100, "AcDbSymbolTable", 70, 1);
+        bool dashed = model.Style?.DoorSymbol == "dashed";
+        Codes(0, "SECTION", 2, "TABLES", 0, "TABLE", 2, "LTYPE", 5, "1", 100, "AcDbSymbolTable", 70, dashed ? 2 : 1);
         Codes(0, "LTYPE", 5, "2", 330, "1", 100, "AcDbSymbolTableRecord", 100, "AcDbLinetypeTableRecord");
-        Codes(2, "CONTINUOUS", 70, 0, 3, "Solid line", 72, 65, 73, 0, 40, 0, 0, "ENDTAB");
-        Codes(0, "TABLE", 2, "LAYER", 5, "3", 100, "AcDbSymbolTable", 70, Layers.Length);
-        foreach ((string name, int color) in Layers)
+        Codes(2, "CONTINUOUS", 70, 0, 3, "Solid line", 72, 65, 73, 0, 40, 0);
+        if (dashed)
+        {
+            Codes(0, "LTYPE", 5, Handle(), 330, "1", 100, "AcDbSymbolTableRecord", 100, "AcDbLinetypeTableRecord");
+            Codes(2, "SWING", 70, 0, 3, "Door swing", 72, 65, 73, 2, 40, .13, 49, .08, 74, 0, 49, -.05, 74, 0);
+        }
+        Codes(0, "ENDTAB");
+        List<(string, int)> layers = new(Layers);
+        if (model.Grid.Count > 0) layers.Add(("A-GRID", 8));
+        foreach (string layer in model.Zones.Select(FixedLayer).OfType<string>().Distinct()) layers.Add((layer, 8));
+        for (int i = 0; i < model.Routes.Count; i++)
+        {
+            string path = model.Routes[i].Layer(i);
+            layers.Add((path, 8));
+            if (model.Routes[i].Outline != null) layers.Add((path + "-EDGE", 8));
+        }
+        Codes(0, "TABLE", 2, "LAYER", 5, "3", 100, "AcDbSymbolTable", 70, layers.Count);
+        foreach ((string name, int color) in layers)
         {
             Codes(0, "LAYER", 5, Handle(), 330, "3", 100, "AcDbSymbolTableRecord", 100, "AcDbLayerTableRecord");
             // Keep reference polygons editable without drawing lines through
             // openings. DXF uses a negative colour index for a layer that is off.
-            bool reference = name is "A-SPACE" or "A-ZONE" or "A-SLAB";
+            bool reference = name is "A-SPACE" or "A-ZONE" or "A-SLAB" or "A-GRID" ||
+                name.StartsWith("S-", StringComparison.Ordinal) || name.StartsWith("PS-", StringComparison.Ordinal);
             Codes(2, name, 70, 0, 62, reference ? -color : color, 6, "CONTINUOUS", 290, reference ? 0 : 1);
+            if (model.Style is DrawingStandard style)
+            {
+                int[] weights = { 5, 9, 13, 15, 18, 20, 25, 30, 35, 40, 50, 53, 60, 70, 80, 90, 100, 106, 120, 140, 158, 200 };
+                double weight = name == "A-WALL" ? style.CutMm : style.DetailMm;
+                Codes(370, weights.MinBy(n => Math.Abs(n - weight * 100)));
+            }
         }
         Codes(0, "ENDTAB", 0, "ENDSEC", 0, "SECTION", 2, "ENTITIES");
         Poly("A-SLAB", model.Slab.Outer);
         foreach (List<Point2> ring in model.Slab.Holes) Poly("A-SLAB", ring);
-        foreach (PlanSpace zone in model.Zones) Poly("A-ZONE", zone.Boundary);
-        Dictionary<string, bool> vertical = model.Walls.ToDictionary(w => w.Id, w => w.Run.Vertical);
-        Bounds2[] swings = model.Openings.Where(o => o.Kind == "door").Select(o => Swing(o, vertical[o.HostWall])).ToArray();
+        foreach (PlanSpace zone in model.Zones)
+        {
+            Poly("A-ZONE", zone.Boundary);
+            if (FixedLayer(zone) is string layer) Poly(layer, zone.Boundary);
+        }
+        foreach (Axis2 grid in model.Grid) Line("A-GRID", grid.A, grid.B);
+        for (int i = 0; i < model.Routes.Count; i++)
+        {
+            DrawingRoute route = model.Routes[i];
+            string path = route.Layer(i);
+            Entity("LWPOLYLINE", path, "AcDbPolyline");
+            Codes(90, route.Axis.Count, 70, 0);
+            foreach (Point2 point in route.Axis) Codes(10, point.X, 20, point.Y);
+            if (route.Outline != null) Poly(path + "-EDGE", Geo.Outline(Geo.Poly(route.Outline)));
+        }
+        Dictionary<string, Axis2> hosts = model.Walls.ToDictionary(w => w.Id, w => w.Frame());
+        Bounds2[] swings = model.Openings.Where(o => o.Kind == "door").Select(o => Swing(o, hosts[o.HostWall])).ToArray();
         foreach (PlanSpace room in model.Spaces)
         {
             Poly("A-SPACE", room.Boundary);
             Bounds2 box = new Polygon2("", room.Boundary).Bounds();
-            string title = room.Label ?? room.Kind.Replace('_', ' ').ToUpperInvariant();
+            string title = model.Style?.RoomNames.GetValueOrDefault(room.Kind) ?? room.Label ?? room.Kind.Replace('_', ' ').ToUpperInvariant();
             // Some CAD readers display Unicode escape sequences literally.
-            string area = room.Area.ToString("0.00", CultureInfo.InvariantCulture) + " sq m";
+            string area = model.Style?.Stamp(room, model.Measurements?.GetValueOrDefault(room.Id), true)
+                ?? room.Area.ToString("0.00", CultureInfo.InvariantCulture) + " sq m";
             (Point2 anchor, double size) = LabelPosition(box, swings, Math.Max(title.Length, area.Length * 0.83));
+            if (model.Style != null) size = Math.Min(size, model.Style.Pen(model.Style.LabelMm));
+            if (Math.Abs(box.Area - room.Area) > .00001)
+            {
+                NetTopologySuite.Geometries.Polygon region = Geo.Poly(room.Boundary);
+                if (!region.Covers(Geo.Pt(anchor))) anchor = Geo.Label(room.Boundary);
+                double span = Math.Max(title.Length, area.Length * .83) * .45;
+                while (size > .08 &&
+                    !region.Covers(Geo.Box(anchor.X - span * size, anchor.Y - 1.6 * size, anchor.X + span * size, anchor.Y + 1.6 * size)))
+                    size *= .9;
+            }
             Label("A-LABEL", title, anchor.X, anchor.Y + size * 0.8, size);
             Label("A-LABEL", area, anchor.X, anchor.Y - size * 0.8, size * 0.83);
         }
@@ -60,12 +114,10 @@ internal sealed class DxfWriter(BuildingModel model)
         return _text.ToString();
     }
 
-    internal static Bounds2 Swing(ModelOpening door, bool vertical)
+    internal static Bounds2 Swing(ModelOpening door, Axis2 host)
     {
-        double half = door.Width / 2;
-        double x = door.Location.X - (vertical ? half * door.Swing : 0);
-        double y = door.Location.Y + (vertical ? 0 : half * door.Swing);
-        return new Bounds2(x - half, y - half, x + half, y + half);
+        double u = host.Along(door.Location), half = door.Width / 2;
+        return Bounds2.FromPoints(Geo.Outline(host.Strip(u - half, u + half, Math.Min(0, door.Swing * door.Width), Math.Max(0, door.Swing * door.Width))));
     }
 
     // Reserve the entire swing quadrant. Prefer moving the two-line label
@@ -101,16 +153,16 @@ internal sealed class DxfWriter(BuildingModel model)
 
     private void Wall(ModelWall wall)
     {
-        PlanEdge run = wall.Body;
+        Axis2 run = wall.Frame();
         double half = wall.Thickness * 0.5;
-        Point2 At(double along, double normal) => run.Vertical ? new Point2(run.Axis - normal, along) : new Point2(along, run.Axis + normal);
+        Point2 At(double along, double normal) => run.At(along, normal);
         void Solid(double lo, double hi)
         {
             if (hi - lo > 0.000001)
-                Poly("A-WALL", new[] { At(lo, -half), At(hi, -half), At(hi, half), At(lo, half), At(lo, -half) });
+                Poly("A-WALL", wall.Profile(lo, hi));
         }
 
-        double cursor = run.Lo;
+        double cursor = -wall.StartExtension;
         foreach (ModelOpening opening in model.Openings.Where(o => o.HostWall == wall.Id).OrderBy(o => run.Along(o.Location)))
         {
             double from = run.Along(opening.Location) - 0.5 * opening.Width;
@@ -130,13 +182,16 @@ internal sealed class DxfWriter(BuildingModel model)
             {
                 Point2 hinge = At(from, 0);
                 Line("A-DOOR", hinge, At(from, opening.Swing * opening.Width));
-                double angle = run.Vertical ? 90 : 0;
+                if (model.Style?.DoorSymbol == "leaf") continue;
+                double angle = run.Angle;
                 double start = opening.Swing > 0 ? angle : angle - 90;
-                Entity("ARC", "A-DOOR", "AcDbCircle");
-                Codes(10, hinge.X, 20, hinge.Y, 30, 0, 40, opening.Width, 100, "AcDbArc", 50, (start + 360) % 360, 51, start + 90);
+                Codes(0, "ARC", 5, Handle(), 100, "AcDbEntity", 8, "A-DOOR");
+                if (model.Style?.DoorSymbol == "dashed") Codes(6, "SWING");
+                Codes(100, "AcDbCircle");
+                Codes(10, hinge.X, 20, hinge.Y, 30, 0, 40, opening.Width, 100, "AcDbArc", 50, (start + 360) % 360, 51, (start + 450) % 360);
             }
         }
-        Solid(cursor, run.Hi);
+        Solid(cursor, run.Length + wall.EndExtension);
     }
 
     private void Dimensions(Bounds2 bounds)
@@ -186,7 +241,8 @@ internal sealed class DxfWriter(BuildingModel model)
             Line("A-DIMS", At(tick - 0.06, 0.53 - direction * 0.06), At(tick + 0.06, 0.53 + direction * 0.06));
             if (i == 0) continue;
             Point2 mid = At((ticks[i - 1] + tick) / 2, 0.74);
-            Label("A-DIMS", (tick - ticks[i - 1]).ToString("0.00", CultureInfo.InvariantCulture), mid.X, mid.Y, 0.16, vertical ? 90 : 0);
+            string label = model.Style?.Dimension(tick - ticks[i - 1]) ?? (tick - ticks[i - 1]).ToString("0.00", CultureInfo.InvariantCulture);
+            Label("A-DIMS", label, mid.X, mid.Y, 0.16, vertical ? 90 : 0);
         }
     }
 
@@ -219,7 +275,8 @@ internal sealed class DxfWriter(BuildingModel model)
         Codes(0, kind, 5, Handle(), 100, "AcDbEntity", 8, layer, 100, subclass);
 
     private string Handle() => (++_handle).ToString("X", CultureInfo.InvariantCulture);
-    private static string Metres(double value) => value.ToString("0.0#", CultureInfo.InvariantCulture) + " m";
+    private string Metres(double value) => model.Style == null ? value.ToString("0.0#", CultureInfo.InvariantCulture) + " m"
+        : model.Style.Dimension(value) + " " + model.Style.Dimensions;
 
     private void Codes(params object[] entries)
     {

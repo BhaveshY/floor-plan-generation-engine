@@ -17,6 +17,9 @@ public sealed record ModelWall(string Id, string Kind, Point2 Start, Point2 End,
     // extensions describe the material beyond (+) or inside (-) that axis.
     public double StartExtension { get; init; }
     public double EndExtension { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public double StartSkew { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public double EndSkew { get; init; }
+    internal bool Bevel => StartSkew != 0 || EndSkew != 0;
     internal PlanEdge Run => new PlanEdge(Start, End);
     internal PlanEdge Body => new PlanEdge(Run.Vertical, Run.Axis, Run.Lo - StartExtension, Run.Hi + EndExtension);
 }
@@ -29,10 +32,19 @@ public sealed record ModelOpening(
     internal int PaneCount => Kind == "window" ? (int)Math.Clamp(Math.Ceiling(Width / 1.65 - 1e-8), 1, 128) : 0;
 }
 
+internal sealed record DrawingRoute(string Kind, double Width, List<Point2> Axis, List<Point2>? Outline)
+{
+    internal string Layer(int number) => FormattableString.Invariant($"PS-ROUTE-{Kind.ToUpperInvariant()}-{Width * 1000:0.###}-{number + 1}");
+}
+
 public sealed record BuildingModel(
     string ProjectId, string ProjectName, string VariantId, string LayoutMode, FloorSlab Slab,
     List<PlanSpace> Spaces, List<PlanSpace> Zones, List<ModelWall> Walls, List<ModelOpening> Openings)
 {
+    [JsonIgnore] internal List<DrawingRoute> Routes { get; init; } = new();
+    [JsonIgnore] internal List<Axis2> Grid { get; init; } = new();
+    [JsonIgnore] internal DrawingStandard? Style { get; init; }
+    [JsonIgnore] internal IReadOnlyDictionary<string, RoomMeasure>? Measurements { get; init; }
     public string SchemaVersion => "1.0";
     public string Units => "m";
     public double StoreyHeight => 2.7;
@@ -45,7 +57,12 @@ public sealed class ExchangeException(string message) : Exception(message)
 
 public sealed record ExchangeFile(string Extension, string MediaType, string Text);
 public sealed record BuildingStack(string Id, double X, double Y, double BaseElevation, int Rotation,
-    double FloorHeight, IReadOnlyList<BuildingModel> Floors);
+    double FloorHeight, IReadOnlyList<BuildingModel> Floors)
+{
+    public IReadOnlyList<double>? Heights { get; init; }
+    public double? AngleDegrees { get; init; }
+    public string? WingOf { get; init; }
+}
 
 public static class PlanExchange
 {
@@ -69,7 +86,7 @@ public static class PlanExchange
             "svg" => new ExchangeFile("svg", "image/svg+xml", new SvgWriter(model).Write()),
             "ifc" => new ExchangeFile("ifc", "application/x-step", IfcWriter.Write(model)),
             "dxf" => new ExchangeFile("dxf", "image/vnd.dxf", new DxfWriter(model).Write()),
-            "model" => new ExchangeFile("model.json", "application/json", JsonSerializer.Serialize(model, ModelJson) + "\n"),
+            "model" => new ExchangeFile("model.json", "application/json", JsonSerializer.Serialize(model, ModelJson).Replace("\r\n", "\n") + "\n"),
             _ => throw new ExchangeException("Choose ifc, dxf, model or svg.")
         };
     }
@@ -104,6 +121,12 @@ public static class PlanExchange
         zones.AddRange(variant.Units.SelectMany(u => u.Extras).Select(e => Space(e.Id, e.Kind, null, e.Polygon)));
         BuildingModel model = new BuildingModel(review.ProjectId, input.Project.Name ?? "", variant.VariantId,
             input.GenerationSettings.LayoutMode ?? "multi_unit", slab, spaces, zones, new List<ModelWall>(), new List<ModelOpening>());
+        foreach (CorridorLayout hall in variant.Corridors)
+        {
+            if (hall.Centerline?.Start == null || hall.Centerline.End == null || hall.Width <= 0 ||
+                hall.Centerline.Start.EqualsWithin(hall.Centerline.End, 1e-6)) continue;
+            model.Routes.Add(new("corridor", hall.Width, new() { hall.Centerline.Start, hall.Centerline.End }, hall.Polygon.Points));
+        }
 
         Unique(spaces.Select(s => s.Id), "room");
         Unique(zones.Select(s => s.Id), "zone");

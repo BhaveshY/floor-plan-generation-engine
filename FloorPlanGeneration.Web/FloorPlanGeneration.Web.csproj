@@ -8,6 +8,7 @@
     <IsPackable>false</IsPackable>
   </PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="..\FloorPlanGeneration.Cli\FloorPlanGeneration.Cli.csproj" />
     <ProjectReference Include="..\FloorPlanGeneration\FloorPlanGeneration.csproj" />
     <ProjectReference Include="..\FloorPlanGeneration.Exchange\FloorPlanGeneration.Exchange.csproj" />
   </ItemGroup>

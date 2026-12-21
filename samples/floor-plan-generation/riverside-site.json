@@ -1,0 +1,993 @@
+{
+  "schemaVersion": "plan-studio-site-1.0",
+  "id": "riverside",
+  "name": "Riverside · Housing study",
+  "buildings": [
+    {
+      "id": "B01",
+      "x": -16,
+      "y": 15,
+      "rotation": 90,
+      "baseElevation": -0.45,
+      "floorHeight": 2.9,
+      "levels": [
+        "mews-ground",
+        "mews-typical",
+        "mews-typical",
+        "mews-typical",
+        "mews-typical",
+        "mews-typical",
+        "mews-typical",
+        "mews-typical"
+      ]
+    },
+    {
+      "id": "B02",
+      "x": 0,
+      "y": 0,
+      "rotation": 0,
+      "baseElevation": 0,
+      "floorHeight": 3.05,
+      "levels": [
+        "terrace-ground",
+        "terrace-typical",
+        "terrace-typical",
+        "terrace-typical",
+        "terrace-typical",
+        "terrace-typical",
+        "terrace-typical",
+        "terrace-typical",
+        "terrace-typical"
+      ]
+    },
+    {
+      "id": "B03",
+      "x": 78,
+      "y": 0,
+      "rotation": 0,
+      "baseElevation": 0.45,
+      "floorHeight": 3.2,
+      "levels": [
+        "garden-ground",
+        "garden-typical",
+        "garden-typical",
+        "garden-typical",
+        "garden-typical",
+        "garden-typical",
+        "garden-typical",
+        "garden-typical",
+        "garden-typical",
+        "garden-typical"
+      ]
+    },
+    {
+      "id": "B04",
+      "x": 184,
+      "y": 45,
+      "rotation": 270,
+      "baseElevation": 0.9,
+      "floorHeight": 2.9,
+      "levels": [
+        "mews-ground",
+        "mews-typical",
+        "mews-typical",
+        "mews-typical",
+        "mews-typical",
+        "mews-typical",
+        "mews-typical",
+        "mews-typical",
+        "mews-typical",
+        "mews-typical",
+        "mews-typical"
+      ]
+    },
+    {
+      "id": "B05",
+      "x": 60,
+      "y": 60,
+      "rotation": 180,
+      "baseElevation": -0.45,
+      "floorHeight": 3.05,
+      "levels": [
+        "terrace-ground",
+        "terrace-typical",
+        "terrace-typical",
+        "terrace-typical",
+        "terrace-typical",
+        "terrace-typical",
+        "terrace-typical",
+        "terrace-typical",
+        "terrace-typical",
+        "terrace-typical",
+        "terrace-typical",
+        "terrace-typical"
+      ]
+    },
+    {
+      "id": "B06",
+      "x": 168,
+      "y": 60,
+      "rotation": 180,
+      "baseElevation": 0,
+      "floorHeight": 3.2,
+      "levels": [
+        "garden-ground",
+        "garden-typical",
+        "garden-typical",
+        "garden-typical",
+        "garden-typical",
+        "garden-typical",
+        "garden-typical",
+        "garden-typical"
+      ]
+    },
+    {
+      "id": "B07",
+      "x": -16,
+      "y": 99,
+      "rotation": 90,
+      "baseElevation": 0.45,
+      "floorHeight": 2.9,
+      "levels": [
+        "mews-ground",
+        "mews-typical",
+        "mews-typical",
+        "mews-typical",
+        "mews-typical",
+        "mews-typical",
+        "mews-typical",
+        "mews-typical",
+        "mews-typical"
+      ]
+    },
+    {
+      "id": "B08",
+      "x": 108,
+      "y": 84,
+      "rotation": 0,
+      "baseElevation": 0.9,
+      "floorHeight": 3.05,
+      "levels": [
+        "terrace-ground",
+        "terrace-typical",
+        "terrace-typical",
+        "terrace-typical",
+        "terrace-typical",
+        "terrace-typical",
+        "terrace-typical",
+        "terrace-typical",
+        "terrace-typical",
+        "terrace-typical"
+      ]
+    },
+    {
+      "id": "B09",
+      "x": 0,
+      "y": 84,
+      "rotation": 0,
+      "baseElevation": -0.45,
+      "floorHeight": 3.2,
+      "levels": [
+        "garden-ground",
+        "garden-typical",
+        "garden-typical",
+        "garden-typical",
+        "garden-typical",
+        "garden-typical",
+        "garden-typical",
+        "garden-typical",
+        "garden-typical",
+        "garden-typical",
+        "garden-typical"
+      ]
+    },
+    {
+      "id": "B10",
+      "x": 184,
+      "y": 129,
+      "rotation": 270,
+      "baseElevation": 0,
+      "floorHeight": 2.9,
+      "levels": [
+        "mews-ground",
+        "mews-typical",
+        "mews-typical",
+        "mews-typical",
+        "mews-typical",
+        "mews-typical",
+        "mews-typical",
+        "mews-typical",
+        "mews-typical",
+        "mews-typical",
+        "mews-typical",
+        "mews-typical"
+      ]
+    },
+    {
+      "id": "B11",
+      "x": 168,
+      "y": 144,
+      "rotation": 180,
+      "baseElevation": 0.45,
+      "floorHeight": 3.05,
+      "levels": [
+        "terrace-ground",
+        "terrace-typical",
+        "terrace-typical",
+        "terrace-typical",
+        "terrace-typical",
+        "terrace-typical",
+        "terrace-typical",
+        "terrace-typical"
+      ]
+    },
+    {
+      "id": "B12",
+      "x": 90,
+      "y": 144,
+      "rotation": 180,
+      "baseElevation": 0.9,
+      "floorHeight": 3.2,
+      "levels": [
+        "garden-ground",
+        "garden-typical",
+        "garden-typical",
+        "garden-typical",
+        "garden-typical",
+        "garden-typical",
+        "garden-typical",
+        "garden-typical",
+        "garden-typical"
+      ]
+    }
+  ],
+  "plans": {
+    "mews-ground": {
+      "schemaVersion": "plan-studio-floor-2.0",
+      "id": "mews-ground",
+      "name": "Mews · Ground floor",
+      "outline": [
+        {
+          "x": 0,
+          "y": 0
+        },
+        {
+          "x": 30,
+          "y": 0
+        },
+        {
+          "x": 30,
+          "y": 18
+        },
+        {
+          "x": 0,
+          "y": 18
+        },
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "fixed": [
+        {
+          "id": "core-1",
+          "kind": "core",
+          "outline": [
+            {
+              "x": 12,
+              "y": 0
+            },
+            {
+              "x": 18,
+              "y": 0
+            },
+            {
+              "x": 18,
+              "y": 8
+            },
+            {
+              "x": 12,
+              "y": 8
+            },
+            {
+              "x": 12,
+              "y": 0
+            }
+          ]
+        }
+      ],
+      "circulation": [
+        {
+          "id": "hall",
+          "kind": "corridor",
+          "axis": [
+            {
+              "x": 0,
+              "y": 9
+            },
+            {
+              "x": 30,
+              "y": 9
+            }
+          ],
+          "width": 2
+        }
+      ],
+      "entrances": [
+        {
+          "x": 0,
+          "y": 9
+        },
+        {
+          "x": 30,
+          "y": 9
+        }
+      ],
+      "mix": {
+        "studio": 3,
+        "two_bed": 1,
+        "one_bed": 4
+      },
+      "variants": 3,
+      "grid": {
+        "x": [
+          0,
+          15,
+          30
+        ],
+        "y": [
+          0,
+          8,
+          10,
+          18
+        ]
+      }
+    },
+    "mews-typical": {
+      "schemaVersion": "plan-studio-floor-2.0",
+      "id": "mews-typical",
+      "name": "Mews · Typical floor",
+      "outline": [
+        {
+          "x": 0,
+          "y": 0
+        },
+        {
+          "x": 30,
+          "y": 0
+        },
+        {
+          "x": 30,
+          "y": 18
+        },
+        {
+          "x": 0,
+          "y": 18
+        },
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "fixed": [
+        {
+          "id": "core-1",
+          "kind": "core",
+          "outline": [
+            {
+              "x": 12,
+              "y": 0
+            },
+            {
+              "x": 18,
+              "y": 0
+            },
+            {
+              "x": 18,
+              "y": 8
+            },
+            {
+              "x": 12,
+              "y": 8
+            },
+            {
+              "x": 12,
+              "y": 0
+            }
+          ]
+        }
+      ],
+      "circulation": [
+        {
+          "id": "hall",
+          "kind": "corridor",
+          "axis": [
+            {
+              "x": 0,
+              "y": 9
+            },
+            {
+              "x": 30,
+              "y": 9
+            }
+          ],
+          "width": 2
+        }
+      ],
+      "entrances": [],
+      "mix": {
+        "one_bed": 4,
+        "studio": 3,
+        "two_bed": 1
+      },
+      "variants": 3,
+      "grid": {
+        "x": [
+          0,
+          15,
+          30
+        ],
+        "y": [
+          0,
+          8,
+          10,
+          18
+        ]
+      }
+    },
+    "terrace-ground": {
+      "schemaVersion": "plan-studio-floor-2.0",
+      "id": "terrace-ground",
+      "name": "Terrace · Ground floor",
+      "outline": [
+        {
+          "x": 0,
+          "y": 0
+        },
+        {
+          "x": 60,
+          "y": 0
+        },
+        {
+          "x": 60,
+          "y": 18
+        },
+        {
+          "x": 0,
+          "y": 18
+        },
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "fixed": [
+        {
+          "id": "core-1",
+          "kind": "core",
+          "outline": [
+            {
+              "x": 12,
+              "y": 0
+            },
+            {
+              "x": 18,
+              "y": 0
+            },
+            {
+              "x": 18,
+              "y": 8
+            },
+            {
+              "x": 12,
+              "y": 8
+            },
+            {
+              "x": 12,
+              "y": 0
+            }
+          ]
+        },
+        {
+          "id": "core-2",
+          "kind": "core",
+          "outline": [
+            {
+              "x": 42,
+              "y": 0
+            },
+            {
+              "x": 48,
+              "y": 0
+            },
+            {
+              "x": 48,
+              "y": 8
+            },
+            {
+              "x": 42,
+              "y": 8
+            },
+            {
+              "x": 42,
+              "y": 0
+            }
+          ]
+        }
+      ],
+      "circulation": [
+        {
+          "id": "hall",
+          "kind": "corridor",
+          "axis": [
+            {
+              "x": 0,
+              "y": 9
+            },
+            {
+              "x": 60,
+              "y": 9
+            }
+          ],
+          "width": 2
+        }
+      ],
+      "entrances": [
+        {
+          "x": 0,
+          "y": 9
+        },
+        {
+          "x": 60,
+          "y": 9
+        }
+      ],
+      "mix": {
+        "three_bed": 1,
+        "two_bed": 1,
+        "four_bed": 1,
+        "studio": 7,
+        "one_bed": 6
+      },
+      "variants": 3,
+      "grid": {
+        "x": [
+          0,
+          15,
+          45,
+          60
+        ],
+        "y": [
+          0,
+          8,
+          10,
+          18
+        ]
+      }
+    },
+    "terrace-typical": {
+      "schemaVersion": "plan-studio-floor-2.0",
+      "id": "terrace-typical",
+      "name": "Terrace · Typical floor",
+      "outline": [
+        {
+          "x": 0,
+          "y": 0
+        },
+        {
+          "x": 60,
+          "y": 0
+        },
+        {
+          "x": 60,
+          "y": 18
+        },
+        {
+          "x": 0,
+          "y": 18
+        },
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "fixed": [
+        {
+          "id": "core-1",
+          "kind": "core",
+          "outline": [
+            {
+              "x": 12,
+              "y": 0
+            },
+            {
+              "x": 18,
+              "y": 0
+            },
+            {
+              "x": 18,
+              "y": 8
+            },
+            {
+              "x": 12,
+              "y": 8
+            },
+            {
+              "x": 12,
+              "y": 0
+            }
+          ]
+        },
+        {
+          "id": "core-2",
+          "kind": "core",
+          "outline": [
+            {
+              "x": 42,
+              "y": 0
+            },
+            {
+              "x": 48,
+              "y": 0
+            },
+            {
+              "x": 48,
+              "y": 8
+            },
+            {
+              "x": 42,
+              "y": 8
+            },
+            {
+              "x": 42,
+              "y": 0
+            }
+          ]
+        }
+      ],
+      "circulation": [
+        {
+          "id": "hall",
+          "kind": "corridor",
+          "axis": [
+            {
+              "x": 0,
+              "y": 9
+            },
+            {
+              "x": 60,
+              "y": 9
+            }
+          ],
+          "width": 2
+        }
+      ],
+      "entrances": [],
+      "mix": {
+        "studio": 7,
+        "four_bed": 1,
+        "two_bed": 1,
+        "three_bed": 1,
+        "one_bed": 6
+      },
+      "variants": 3,
+      "grid": {
+        "x": [
+          0,
+          15,
+          45,
+          60
+        ],
+        "y": [
+          0,
+          8,
+          10,
+          18
+        ]
+      }
+    },
+    "garden-ground": {
+      "schemaVersion": "plan-studio-floor-2.0",
+      "id": "garden-ground",
+      "name": "Garden · Ground floor",
+      "outline": [
+        {
+          "x": 0,
+          "y": 0
+        },
+        {
+          "x": 90,
+          "y": 0
+        },
+        {
+          "x": 90,
+          "y": 18
+        },
+        {
+          "x": 0,
+          "y": 18
+        },
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "fixed": [
+        {
+          "id": "core-1",
+          "kind": "core",
+          "outline": [
+            {
+              "x": 12,
+              "y": 0
+            },
+            {
+              "x": 18,
+              "y": 0
+            },
+            {
+              "x": 18,
+              "y": 8
+            },
+            {
+              "x": 12,
+              "y": 8
+            },
+            {
+              "x": 12,
+              "y": 0
+            }
+          ]
+        },
+        {
+          "id": "core-2",
+          "kind": "core",
+          "outline": [
+            {
+              "x": 42,
+              "y": 0
+            },
+            {
+              "x": 48,
+              "y": 0
+            },
+            {
+              "x": 48,
+              "y": 8
+            },
+            {
+              "x": 42,
+              "y": 8
+            },
+            {
+              "x": 42,
+              "y": 0
+            }
+          ]
+        },
+        {
+          "id": "core-3",
+          "kind": "core",
+          "outline": [
+            {
+              "x": 72,
+              "y": 0
+            },
+            {
+              "x": 78,
+              "y": 0
+            },
+            {
+              "x": 78,
+              "y": 8
+            },
+            {
+              "x": 72,
+              "y": 8
+            },
+            {
+              "x": 72,
+              "y": 0
+            }
+          ]
+        }
+      ],
+      "circulation": [
+        {
+          "id": "hall",
+          "kind": "corridor",
+          "axis": [
+            {
+              "x": 0,
+              "y": 9
+            },
+            {
+              "x": 90,
+              "y": 9
+            }
+          ],
+          "width": 2
+        }
+      ],
+      "entrances": [
+        {
+          "x": 0,
+          "y": 9
+        },
+        {
+          "x": 90,
+          "y": 9
+        }
+      ],
+      "mix": {
+        "one_bed": 12,
+        "studio": 9,
+        "two_bed": 3
+      },
+      "variants": 3,
+      "grid": {
+        "x": [
+          0,
+          15,
+          45,
+          75,
+          90
+        ],
+        "y": [
+          0,
+          8,
+          10,
+          18
+        ]
+      }
+    },
+    "garden-typical": {
+      "schemaVersion": "plan-studio-floor-2.0",
+      "id": "garden-typical",
+      "name": "Garden · Typical floor",
+      "outline": [
+        {
+          "x": 0,
+          "y": 0
+        },
+        {
+          "x": 90,
+          "y": 0
+        },
+        {
+          "x": 90,
+          "y": 18
+        },
+        {
+          "x": 0,
+          "y": 18
+        },
+        {
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "fixed": [
+        {
+          "id": "core-1",
+          "kind": "core",
+          "outline": [
+            {
+              "x": 12,
+              "y": 0
+            },
+            {
+              "x": 18,
+              "y": 0
+            },
+            {
+              "x": 18,
+              "y": 8
+            },
+            {
+              "x": 12,
+              "y": 8
+            },
+            {
+              "x": 12,
+              "y": 0
+            }
+          ]
+        },
+        {
+          "id": "core-2",
+          "kind": "core",
+          "outline": [
+            {
+              "x": 42,
+              "y": 0
+            },
+            {
+              "x": 48,
+              "y": 0
+            },
+            {
+              "x": 48,
+              "y": 8
+            },
+            {
+              "x": 42,
+              "y": 8
+            },
+            {
+              "x": 42,
+              "y": 0
+            }
+          ]
+        },
+        {
+          "id": "core-3",
+          "kind": "core",
+          "outline": [
+            {
+              "x": 72,
+              "y": 0
+            },
+            {
+              "x": 78,
+              "y": 0
+            },
+            {
+              "x": 78,
+              "y": 8
+            },
+            {
+              "x": 72,
+              "y": 8
+            },
+            {
+              "x": 72,
+              "y": 0
+            }
+          ]
+        }
+      ],
+      "circulation": [
+        {
+          "id": "hall",
+          "kind": "corridor",
+          "axis": [
+            {
+              "x": 0,
+              "y": 9
+            },
+            {
+              "x": 90,
+              "y": 9
+            }
+          ],
+          "width": 2
+        }
+      ],
+      "entrances": [],
+      "mix": {
+        "one_bed": 12,
+        "studio": 9,
+        "two_bed": 3
+      },
+      "variants": 3,
+      "grid": {
+        "x": [
+          0,
+          15,
+          45,
+          75,
+          90
+        ],
+        "y": [
+          0,
+          8,
+          10,
+          18
+        ]
+      }
+    }
+  },
+  "minimumWetOverlap": 0.92,
+  "requireSharedGrid": true
+}

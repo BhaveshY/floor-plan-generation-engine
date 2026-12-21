@@ -17,10 +17,22 @@ namespace FloorPlanGeneration.Cli
             "Usage: FloorPlanGeneration.Cli [--input path|--sample name] [--output path] [--seed n] " +
             "[--variants n] [--validate-only] [--summary] [--fail-on-partial] " +
             "[--bundle new-folder|--export ifc|dxf|model|svg] [--variant-id id] [--level B/03] [--move room.side=metres|--apply-floor path] " +
-            "[--list-samples|--write-sample name] [--print-input-schema|--print-output-schema|--print-model-schema|--ai-manifest]";
+            "[--priority access|family-access|daylight|usable-area|furniture|privacy|services|simplicity|circulation|balanced] " +
+            "[--survey model.ifc|floor.dxf --bundle new-folder [--storey name] [--units mm] [--layer outline=layer]] " +
+            "[--request request.json] [--keep id] [--release id] [--office rules.json] " +
+            "[--mix type=count] [--convert unit=type] [--approve unit=name] [--use unit=name] [--preview] " +
+            "[--list-samples|--write-sample name] [--print-input-schema|--print-floor-schema|--print-site-schema|--print-office-schema|" +
+            "--print-request-schema|--print-output-schema|--print-model-schema|--ai-manifest]";
 
         private static readonly Dictionary<string, string> Samples = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
         {
+            { "landing", "landing-floor.json" },
+            { "terrace", "terrace-floor.json" },
+            { "gallery", "gallery-floor.json" },
+            { "bent", "bent-floor.json" },
+            { "court", "court-floor.json" },
+            { "campus", "campus-site.json" },
+            { "riverside", "riverside-site.json" },
             { "apartment-120", "apartment-120-input.json" },
             { "courtyard", "courtyard-site.json" },
             { "garden-district", "garden-district-site.json" },
@@ -31,13 +43,28 @@ namespace FloorPlanGeneration.Cli
             { "staedtebau-v2", "staedtebau-v2-input.json" }
         };
 
-        public static int Run(string[] args, TextReader inputReader, TextWriter outputWriter, TextWriter errorWriter)
+        public static int Run(string[] args, TextReader inputReader, TextWriter outputWriter, TextWriter errorWriter) =>
+            Run(args, inputReader, outputWriter, errorWriter, null, null);
+
+        internal static int Run(string[] args, TextReader inputReader, TextWriter outputWriter, TextWriter errorWriter,
+            ChangeRequest change, Action<object> browser)
         {
             CliOptions options;
             if (!TryParseArgs(args, out options))
             {
                 errorWriter.WriteLine(Usage);
                 return 64;
+            }
+
+            void Report(string json)
+            {
+                if (!string.IsNullOrWhiteSpace(change?.Comment))
+                {
+                    System.Text.Json.Nodes.JsonNode node = System.Text.Json.Nodes.JsonNode.Parse(json);
+                    node["agentNotePending"] = true;
+                    json = node.ToJsonString();
+                }
+                outputWriter.WriteLine(json);
             }
 
             if (options.Help)
@@ -79,12 +106,11 @@ namespace FloorPlanGeneration.Cli
                 return 0;
             }
 
-            if (options.PrintInputSchema || options.PrintOutputSchema || options.PrintModelSchema)
+            if (options.SchemaFile != null)
             {
                 try
                 {
-                    string schema = ReadSchemaArtifact(options.PrintModelSchema ? "building-model.schema.json" :
-                        options.PrintInputSchema ? "floor-plan-engine-input.schema.json" : "floor-plan-engine-output.schema.json");
+                    string schema = ReadSchemaArtifact(options.SchemaFile);
                     if (!TryWriteOutput(options.OutputPath, schema, outputWriter, errorWriter, false))
                     {
                         return 2;
@@ -102,9 +128,26 @@ namespace FloorPlanGeneration.Cli
             EngineInput input = null;
             StudioProject project = null;
             EngineOutput output;
+            BuildingModel baseline = null;
             try
             {
+                if (options.SurveyPath != null)
+                {
+                    SurveyOptions survey = new(options.SurveyPath, options.Units, options.Storey, options.Layers);
+                    outputWriter.WriteLine(Survey.Read(survey, options.Bundle));
+                    return 0;
+                }
+                if (options.OfficePath != null) options.Study.Office = StudyRequest.Read<OfficeProfile>(options.OfficePath);
+                options.Study.VariantId = options.VariantId;
                 string json = ReadInput(options, inputReader);
+                if (options.RequestPath != null) change = StudyRequest.Read<ChangeRequest>(options.RequestPath);
+                if (change != null)
+                {
+                    string level = options.Level;
+                    change.Apply(json, options.Study, options.Moves, ref level);
+                    options.VariantId = options.Study.VariantId;
+                    options.Level = level;
+                }
                 if (string.IsNullOrWhiteSpace(json))
                 {
                     output = FailedOutput("cli.empty_input", "No JSON input was provided.");
@@ -113,24 +156,47 @@ namespace FloorPlanGeneration.Cli
                 {
                     if (options.Bundle != null || options.Export != null)
                     {
+                        if (options.Study.Preview && options.Level == null)
+                            throw new PlanProblem("site.required", "Preview a site scope with --level.");
                         using JsonDocument document = JsonDocument.Parse(json);
                         if (document.RootElement.ValueKind == JsonValueKind.Object &&
                             document.RootElement.TryGetProperty("schemaVersion", out JsonElement version))
                         {
                             if (version.ValueKind == JsonValueKind.String && version.GetString() == SitePlan.Version)
                             {
-                                if (options.Bundle == null || options.SeedOverride != null || options.VariantCountOverride != null || options.VariantId != null)
+                                if (options.Bundle == null || options.SeedOverride != null)
                                     throw new PlanProblem("site.options", "Use --bundle for a site. Choose seed, count and variant on each floor type.");
                                 SitePlan site = document.RootElement.Deserialize<SitePlan>(StudioProject.Json);
-                                outputWriter.WriteLine(site.Save(options.Bundle, options.Level, options.Moves, options.ApplyFloor, options.FailOnPartial));
+                                options.Study.Count = options.VariantCountOverride;
+                                string report = site.Save(options.Bundle, options.Level, options.Moves, options.ApplyFloor,
+                                    options.FailOnPartial, options.Study, browser);
+                                Report(report);
                                 return 0;
                             }
                             if (System.Text.Encoding.UTF8.GetByteCount(json) > StudioProject.MaxBytes)
                                 throw new PlanProblem("project.size", "Choose a project under 4 MB.");
-                            project = document.RootElement.Deserialize<StudioProject>(StudioProject.Json);
-                            project.CheckFormat();
-                            if (options.SeedOverride != null || options.VariantCountOverride != null)
-                                throw new PlanProblem("project.overrides", "Change seed and count on the engine input before editing.");
+                            if (options.Study.Preview) throw new PlanProblem("site.required", "Preview a site scope with --level.");
+                            if (options.Level != null) throw new PlanProblem("site.required", "Use --level with a multi-building site project.");
+                            project = StudioProject.Open(document.RootElement);
+                            if (project.Blueprint != null)
+                            {
+                                if (options.SeedOverride.HasValue)
+                                {
+                                    if (project.SelectedVariantId != null) throw new PlanProblem("project.overrides", "Keep the original design seed.");
+                                    project.Blueprint.Seed = options.SeedOverride.Value;
+                                }
+                                options.Study.Count = options.VariantCountOverride;
+                                FloorDrawing solved = project.SolvePolygon(options.Study, options.Moves, options.FailOnPartial);
+                                if (options.Bundle != null) Report(project.SavePolygon(options.Bundle, solved, browser));
+                                else
+                                {
+                                    ExchangeFile file = PlanExchange.Render(solved.Model, options.Export);
+                                    if (!TryWriteOutput(options.OutputPath, file.Text, outputWriter, errorWriter, false)) return 2;
+                                }
+                                return 0;
+                            }
+                            if (options.SeedOverride != null || options.VariantCountOverride < project.Input.GenerationSettings?.VariantCount)
+                                throw new PlanProblem("project.overrides", "Keep the original seed and at least the original alternative count.");
                             input = project.Input;
                         }
                     }
@@ -149,10 +215,20 @@ namespace FloorPlanGeneration.Cli
                     bool drawing = options.Bundle != null || options.Export != null;
                     output = options.ValidateOnly ? engine.Validate(input) : drawing ? engine.GenerateForDrawing(input) : engine.Generate(input);
                     if (output.Variants.Count > 0) project?.Restore(output);
+                    if (options.Study.Mix.Count > 0 && output.Variants.Count > 0)
+                    {
+                        project ??= StudioProject.Create(input, input.Project.Name);
+                        (output, baseline) = project.Replan(output, options.Study);
+                    }
                 }
             }
             catch (PlanProblem problem)
             {
+                if (options.Bundle != null && problem.Evidence != null)
+                {
+                    BundleFailure(outputWriter, new[] { Diagnostic.Error(problem.Code, problem.Message, problem.SourceId) }, problem.Evidence);
+                    return 2;
+                }
                 output = FailedOutput(problem.Code, problem.Message, problem.SourceId);
             }
             catch (JsonException error)
@@ -200,16 +276,18 @@ namespace FloorPlanGeneration.Cli
                     if (options.Bundle != null)
                     {
                         project ??= StudioProject.Create(input, input.Project.Name);
-                        if (options.Moves.Count > 0) project.Revise(choice, options.Moves);
-                        outputWriter.WriteLine(project.SaveBundle(options.Bundle, choice, output));
+                        choice = project.Decide(output, choice, options.Study, options.Moves, baseline);
+                        Report(project.SaveBundle(options.Bundle, choice, output, browser));
                         return 0;
                     }
-                    ExchangeFile artifact = PlanExchange.Export(input, choice, options.Export);
+                    if (project != null) choice = project.Decide(output, choice, options.Study, options.Moves);
+                    ExchangeFile artifact = project == null ? PlanExchange.Export(input, choice, options.Export) :
+                        PlanExchange.Render(project.Study.Choice, options.Export);
                     if (!TryWriteOutput(options.OutputPath, artifact.Text, outputWriter, errorWriter, false)) return 2;
                 }
                 catch (PlanProblem problem)
                 {
-                    BundleFailure(outputWriter, new[] { Diagnostic.Error(problem.Code, problem.Message, problem.SourceId) });
+                    BundleFailure(outputWriter, new[] { Diagnostic.Error(problem.Code, problem.Message, problem.SourceId) }, problem.Evidence);
                     return 2;
                 }
                 catch (Exception ex) when (ex is ExchangeException or IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
@@ -243,8 +321,8 @@ namespace FloorPlanGeneration.Cli
             return 0;
         }
 
-        private static void BundleFailure(TextWriter writer, IEnumerable<Diagnostic> diagnostics) =>
-            writer.WriteLine(JsonSerializer.Serialize(new { status = "failed", diagnostics }, StudioProject.Json));
+        private static void BundleFailure(TextWriter writer, IEnumerable<Diagnostic> diagnostics, object evidence = null) =>
+            writer.WriteLine(JsonSerializer.Serialize(new { status = "failed", diagnostics, evidence }, StudioProject.Json));
 
         private static JsonSerializerOptions JsonOptions()
         {
@@ -283,7 +361,8 @@ namespace FloorPlanGeneration.Cli
         {
             json = string.Empty;
             string fileName;
-            if (!Samples.TryGetValue(sampleName ?? string.Empty, out fileName))
+            if (sampleName == "practice-office") fileName = "practice-office.json";
+            else if (!Samples.TryGetValue(sampleName ?? string.Empty, out fileName))
             {
                 return false;
             }
@@ -300,6 +379,16 @@ namespace FloorPlanGeneration.Cli
 
             throw new FileNotFoundException(fileName);
         }
+
+        public static string SchemaFile(string kind) => kind?.ToLowerInvariant() switch
+        {
+            "input" => "floor-plan-engine-input.schema.json",
+            "output" => "floor-plan-engine-output.schema.json",
+            "model" => "building-model.schema.json",
+            "studio-edit" => "studio-edited-plan.schema.json",
+            "floor" or "site" or "office" or "request" => "plan-studio-" + kind.ToLowerInvariant() + ".schema.json",
+            _ => null
+        };
 
         private static string ReadSchemaArtifact(string fileName)
         {
@@ -510,6 +599,24 @@ namespace FloorPlanGeneration.Cli
                     continue;
                 }
 
+                if (arg is "--survey" or "--units" or "--storey" or "--layer")
+                {
+                    if (++i >= args.Length || string.IsNullOrWhiteSpace(args[i]) || args[i].StartsWith("--", StringComparison.Ordinal)) return false;
+                    if (arg == "--survey" && options.SurveyPath == null) options.SurveyPath = args[i];
+                    else if (arg == "--units" && options.Units == null) options.Units = args[i];
+                    else if (arg == "--storey" && options.Storey == null) options.Storey = args[i];
+                    else if (arg == "--layer" && options.Layers.Count < 128) options.Layers.Add(args[i]);
+                    else return false;
+                    continue;
+                }
+
+                if (arg == "--request")
+                {
+                    if (++i >= args.Length || string.IsNullOrWhiteSpace(args[i]) || options.RequestPath != null) return false;
+                    options.RequestPath = args[i];
+                    continue;
+                }
+
                 if (arg == "--level")
                 {
                     if (++i >= args.Length || string.IsNullOrWhiteSpace(args[i])) return false;
@@ -521,6 +628,32 @@ namespace FloorPlanGeneration.Cli
                 {
                     if (++i >= args.Length || string.IsNullOrWhiteSpace(args[i]) || options.ApplyFloor != null) return false;
                     options.ApplyFloor = args[i];
+                    continue;
+                }
+
+                if (arg is "--keep" or "--release" or "--priority" or "--office")
+                {
+                    if (++i >= args.Length || string.IsNullOrWhiteSpace(args[i]) || args[i].StartsWith("--", StringComparison.Ordinal)) return false;
+                    if (arg == "--keep") options.Study.Keep.Add(args[i]);
+                    if (arg == "--release") options.Study.Release.Add(args[i]);
+                    if (arg == "--priority") options.Study.Priority = args[i];
+                    if (arg == "--office") options.OfficePath = args[i];
+                    continue;
+                }
+
+                if (arg is "--use" or "--approve" or "--mix" or "--convert")
+                {
+                    if (++i >= args.Length || string.IsNullOrWhiteSpace(args[i])) return false;
+                    if (arg == "--use") options.Study.Use.Add(args[i]);
+                    if (arg == "--approve") options.Study.Approve.Add(args[i]);
+                    if (arg == "--convert") options.Study.Convert.Add(args[i]);
+                    if (arg == "--mix") options.Study.Mix.Add(args[i]);
+                    continue;
+                }
+
+                if (arg == "--preview")
+                {
+                    options.Study.Preview = true;
                     continue;
                 }
 
@@ -579,21 +712,11 @@ namespace FloorPlanGeneration.Cli
                     continue;
                 }
 
-                if (arg == "--print-input-schema")
+                if (arg.Length > 15 && arg.StartsWith("--print-", StringComparison.Ordinal) && arg.EndsWith("-schema", StringComparison.Ordinal))
                 {
-                    options.PrintInputSchema = true;
-                    continue;
-                }
-
-                if (arg == "--print-model-schema")
-                {
-                    options.PrintModelSchema = true;
-                    continue;
-                }
-
-                if (arg == "--print-output-schema")
-                {
-                    options.PrintOutputSchema = true;
+                    if (options.SchemaFile != null) return false;
+                    options.SchemaFile = SchemaFile(arg[8..^7]);
+                    if (options.SchemaFile == null) return false;
                     continue;
                 }
 
@@ -606,13 +729,24 @@ namespace FloorPlanGeneration.Cli
             }
 
             int metadataCommands =
-                (options.PrintInputSchema ? 1 : 0) +
-                (options.PrintOutputSchema ? 1 : 0) +
-                (options.PrintModelSchema ? 1 : 0) +
+                (options.SchemaFile != null ? 1 : 0) +
                 (options.AiManifest ? 1 : 0);
+            if (options.SurveyPath == null && (options.Storey != null || options.Units != null || options.Layers.Count > 0)) return false;
+            if (options.SurveyPath != null && (options.Bundle == null || options.InputPath != null || options.SampleName != null ||
+                options.Moves.Count > 0 || options.Level != null || options.OfficePath != null || options.Study.ChangesScope ||
+                options.VariantId != null || options.SeedOverride != null || options.VariantCountOverride != null || options.FailOnPartial)) return false;
+            if (options.Study.Preview)
+            {
+                if (options.Bundle != null || options.Level == null && options.RequestPath == null) return false;
+                options.Bundle = "preview";
+            }
+            if (options.RequestPath != null && (options.Bundle == null || options.SurveyPath != null ||
+                options.ApplyFloor != null || options.SampleName != null)) return false;
             if (options.VariantId != null && options.Export == null && options.Bundle == null) return false;
-            if (options.ApplyFloor != null && (options.Level == null || options.Moves.Count > 0)) return false;
-            if ((options.Moves.Count > 0 || options.Level != null) && options.Bundle == null) return false;
+            if (options.ApplyFloor != null && (options.Level == null || options.Moves.Count > 0 || options.Study.Mix.Count > 0)) return false;
+            if ((options.Moves.Count > 0 || options.Level != null || options.Study.ChangesScope || options.OfficePath != null) &&
+                options.Bundle == null) return false;
+            if (options.Study.Priority != null && options.VariantId != null) return false;
             if (options.Bundle != null && (options.Export != null || options.OutputPath != null)) return false;
             if ((options.Export != null || options.Bundle != null) &&
                 (options.ValidateOnly || metadataCommands > 0 || options.ListSamples || options.WriteSampleName != null))
@@ -625,10 +759,12 @@ namespace FloorPlanGeneration.Cli
             return new
             {
                 name = "floorplan-gen",
-                version = "0.1.0",
+                version = "0.2.0",
                 contract = "JSON-in/JSON-out floor plan generation CLI for AI agents and scripts.",
                 stdout = "JSON by default. --bundle returns one JSON report. --export emits the selected file. --summary uses stderr.",
-                stdin = "Omit --input and --sample to read JSON. --bundle accepts an engine input, saved design or plan-studio-site-1.0.",
+                stdin = "Omit --input and --sample to read an EngineInput, plan-studio-floor-2.0, saved design or plan-studio-site-1.0.",
+                units = "Local metres, X right and Y up. Angles in degrees. Building rotations are counterclockwise.",
+                priorities = DesignStudy.Goals,
                 commands = new object[]
                 {
                     new
@@ -639,9 +775,51 @@ namespace FloorPlanGeneration.Cli
                     },
                     new
                     {
+                        name = "survey",
+                        args = "--survey <file.ifc|floor.dxf> [--storey B/03] [--units mm] [--layer outline=BOUNDARY] --bundle survey",
+                        result = "Review survey.json and survey.svg. Resolve warnings, confirm the outline and add the mix to brief.json when present."
+                    },
+                    new
+                    {
+                        name = "study",
+                        args = "--input floor.json --variants 6 --priority family-access [--office rules.json] --bundle draft",
+                        result = "Read assessment.json for feasible options, trade-offs, walk paths, glazing, fit and room sizes. Inspect print.json."
+                    },
+                    new
+                    {
+                        name = "protect",
+                        args = "--input draft/design.plan.json --keep cores --keep unit-01 --keep facade --bundle fixed",
+                        result = "Persist a room, home, wall, opening, outline, facade, grid, circulation or core lock. Use --release only by request."
+                    },
+                    new
+                    {
+                        name = "preview",
+                        args = "--input site/design.plan.json --level B/03-07 --priority access --preview",
+                        result = "No files written. Check scope, changes, options and totals. Replace --preview with --bundle next to apply."
+                    },
+                    new
+                    {
+                        name = "request",
+                        args = "--input draft/design.plan.json --request request.json [--move object=0.15] --bundle next",
+                        result = "Only typed operations apply. Interpret comment separately. agentNotePending flags prose. Stale requests fail."
+                    },
+                    new
+                    {
+                        name = "programme",
+                        args = "--input draft/design.plan.json [--mix one_bed=3 --mix two_bed=2 | --convert unit-02=two_bed] --bundle next",
+                        result = "Set absolute counts, or convert an individual polygon bay. Read diagnostics before relaxing a count."
+                    },
+                    new
+                    {
+                        name = "library",
+                        args = "--input draft/design.plan.json --approve unit-01=type-a --bundle library",
+                        result = "Use office.json with --office and --use unit-01=type-a or type-a~ for a mirror. A mismatched shell is refused."
+                    },
+                    new
+                    {
                         name = "revise",
                         args = "--input design.plan.json --move \"Bedroom 1.east=0.30\" --bundle next",
-                        result = "Shift a room edge outward (+) or inward (-) in metres. Repeat --move for related changes. Read delta.rooms and delta.doors."
+                        result = "Read moves.json for targets by room. Positive grows a room side, follows a host or moves a polygon wall to its left."
                     },
                     new
                     {
@@ -677,12 +855,12 @@ namespace FloorPlanGeneration.Cli
                     {
                         name = "write-sample",
                         args = "--write-sample <name> [--output <path>]",
-                        result = "A floor input or a complete site with reusable floor definitions for courtyard and garden-district."
+                        result = "A floor or site input. --write-sample practice-office writes optional standards for --office."
                     },
                     new
                     {
                         name = "schemas",
-                        args = "--print-input-schema or --print-output-schema or --print-model-schema",
+                        args = "--print-{floor|site|office|request|input|output|model}-schema",
                         result = "Published JSON Schema artifact."
                     }
                 },
@@ -694,6 +872,7 @@ namespace FloorPlanGeneration.Cli
                 }).ToList(),
                 schemas = new
                 {
+                    floor = "--print-floor-schema", site = "--print-site-schema", office = "--print-office-schema", request = "--print-request-schema",
                     input = "https://bhaveshy.github.io/floor-plan-generation-engine/schemas/1.3/floor-plan-engine-input.schema.json",
                     output = "https://bhaveshy.github.io/floor-plan-generation-engine/schemas/1.3/floor-plan-engine-output.schema.json",
                     model = "https://bhaveshy.github.io/floor-plan-generation-engine/schemas/1.3/building-model.schema.json"
@@ -708,19 +887,23 @@ namespace FloorPlanGeneration.Cli
                 automationNotes = new[]
                 {
                     "Use --bundle with a fresh destination for drawings. It skips dense graph matrices and performs the geometry checks.",
-                    "Start multi-building projects from --write-sample courtyard. Geometry uses local metre axes and placements rotate counterclockwise.",
-                    "Only site bundles accept --level. A change targets one storey even when several share a floor definition.",
+                    "Use --bundle for polygon floors, sites and saved projects. Plain generation and --validate-only are for engine inputs.",
+                    "Use --level B/03, B/03-07, B/* or type/typical for a site revision. Inspect scope before applying.",
+                    "On conflict inspect diagnostics and evidence.feasibleFloorOptions. Never release a protected item automatically.",
+                    "Check coordination.json for elevations, repeated floor pairs, wet rooms, exposure and unverified checks.",
                     "Start with --write-sample apartment-120. Configure program.dwelling and preserve connectedPlan for private hall access.",
                     "Use a rectangular apartment in metres. The positive Y axis points north. Target rooms in program.dwelling are mandatory.",
                     "Use --print-model-schema to read the building data contract for --export model.",
                     "Prefer --sample for smoke tests and --input for user files.",
-                    "Use --validate-only before generation when editing JSON programmatically.",
-                    "Use --summary for logs; parse JSON from stdout or the --output file.",
+                    "Write each revision to a fresh folder. Keep the approved design.plan.json for the next request.",
                     "Do not scrape human README text when --ai-manifest and schema commands are available."
                 },
                 examples = new[]
                 {
-                    "floorplan-gen --sample apartment-120 --bundle first-design",
+                    "floorplan-gen --sample landing --bundle first-design",
+                    "floorplan-gen --sample campus --bundle site",
+                    "floorplan-gen --input site/design.plan.json --level B/03-07 --variant-id variant-02 --keep cores --preview",
+                    "floorplan-gen --sample terrace --priority access --bundle options",
                     "floorplan-gen --sample courtyard --bundle first",
                     "floorplan-gen --input revised.plan.json --bundle revised-design",
                     "floorplan-gen --sample apartment-120 --export ifc --output plan.ifc",
@@ -736,6 +919,13 @@ namespace FloorPlanGeneration.Cli
         {
             switch (sampleName)
             {
+                case "landing": return "Three apartments around a stair, lift and shaft. Use --bundle.";
+                case "gallery": return "Five apartments along an external gallery with an angled facade. Use --bundle.";
+                case "bent": return "Six apartments on a bent corridor between two stairs. Use --bundle.";
+                case "court": return "Eight homes on a loop around an internal courtyard. Use --bundle.";
+                case "terrace": return "Sixteen apartments and two cores. Compare twenty options with --priority and --bundle.";
+                case "campus": return "Four buildings, an offset wing and 31 storeys with mixed access types. Use --bundle.";
+                case "riverside": return "12 buildings and 117 storeys with six coordinated floor types and a shared grid per block. Use --bundle.";
                 case "apartment-120":
                     return "120 m² apartment with three bedrooms, two bathrooms and a south-facing living room.";
                 case "courtyard":
@@ -762,6 +952,13 @@ namespace FloorPlanGeneration.Cli
             public string Bundle { get; set; }
             public string Level { get; set; }
             public string ApplyFloor { get; set; }
+            public StudyRequest Study { get; } = new();
+            public string RequestPath { get; set; }
+            public string SurveyPath { get; set; }
+            public string Storey { get; set; }
+            public string Units { get; set; }
+            public List<string> Layers { get; } = new();
+            public string OfficePath { get; set; }
             public List<string> Moves { get; } = new List<string>();
             public string VariantId { get; set; }
             public string OutputPath { get; set; }
@@ -775,9 +972,7 @@ namespace FloorPlanGeneration.Cli
             public bool ValidateOnly { get; set; }
             public bool ListSamples { get; set; }
             public bool AiManifest { get; set; }
-            public bool PrintInputSchema { get; set; }
-            public bool PrintOutputSchema { get; set; }
-            public bool PrintModelSchema { get; set; }
+            public string SchemaFile { get; set; }
         }
     }
 

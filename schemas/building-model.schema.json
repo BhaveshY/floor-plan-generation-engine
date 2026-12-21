@@ -69,6 +69,8 @@
         "height": { "$ref": "#/$defs/positive" },
         "startExtension": { "type": "number", "description": "Material offset at the axis start in metres. Positive extends, negative trims." },
         "endExtension": { "type": "number", "description": "Material offset at the axis end in metres. Positive extends, negative trims." },
+        "startSkew": { "type": "number", "description": "At the start face, add this slope times each signed left offset to the longitudinal station." },
+        "endSkew": { "type": "number", "description": "At the end face, add this slope times each signed left offset to the longitudinal station." },
         "sourceIds": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "$ref": "#/$defs/id" } }
       }
     },

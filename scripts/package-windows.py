@@ -47,7 +47,8 @@ def publish(dotnet, project, stage, target):
     subprocess.run([dotnet, "publish", ROOT / project, "-c", "Release", "--no-self-contained",
                     "-p:UseAppHost=false", "--nologo", "-o", source], cwd=ROOT, check=True)
     target.mkdir(parents=True)
-    for pattern in ("FloorPlanGeneration*.dll", "FloorPlanGeneration*.json", "schemas/*.json", "samples/floor-plan-generation/*.json"):
+    for pattern in ("*.dll", "FloorPlanGeneration*.json",
+                    "schemas/*.json", "samples/floor-plan-generation/*.json"):
         for path in source.glob(pattern):
             dest = target / path.relative_to(source)
             dest.parent.mkdir(parents=True, exist_ok=True)
@@ -72,6 +73,9 @@ def package(arch, cache):
                 dest = project / "studio/wwwroot" / path.relative_to(static)
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(path, dest)
+        shutil.copyfile(ROOT / "THIRD-PARTY-NOTICES.md", project / "THIRD-PARTY-NOTICES.md")
+        shutil.copytree(ROOT / "licenses", project / "licenses")
+        windows_text(project / "Plan handoff.md", (ROOT / "docs/plan-handoff.md").read_text(encoding="utf-8"))
         (skill / "agents").mkdir()
         for item in ("SKILL.md", "agents/openai.yaml", "plan.cmd"):
             windows_text(skill / item, (ROOT / SKILL / item).read_text(encoding="utf-8"))
@@ -83,10 +87,10 @@ def package(arch, cache):
             "Save each revision in a new project subfolder. Leave the bundled Example and toolkit intact.\n"
             "Show the sketch and link the offline index.html. Keep design.plan.json for follow-up edits.\n"
         ))
-        example = subprocess.check_output([dotnet, skill / "cli/FloorPlanGeneration.Cli.dll", "--sample", "courtyard",
+        example = subprocess.check_output([dotnet, skill / "cli/FloorPlanGeneration.Cli.dll", "--sample", "campus",
                                            "--bundle", "Example"], cwd=project)
         if not json.loads(example)["checksPassed"] or not (project / "Example/index.html").is_file():
-            raise ValueError("Courtyard checks failed")
+            raise ValueError("Waterside export failed")
         name = f"Plan-Studio-win-{arch}.zip"
         with zipfile.ZipFile(stage / name, "w", zipfile.ZIP_DEFLATED) as archive:
             for path in sorted(project.rglob("*")):

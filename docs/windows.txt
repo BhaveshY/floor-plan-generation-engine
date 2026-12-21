@@ -1,31 +1,39 @@
 Plan Studio for Windows
 
-1. Extract the whole ZIP to a writable folder such as Documents.
-2. Open the inner Plan Studio folder in Codex as a local Windows project.
-   Choose the folder containing AGENTS.md and Example. Use native Windows
-   PowerShell. No SDK, Revit, Vectorworks or local server is needed.
-3. Start a new chat. Try these two messages in order.
+1. Extract the entire ZIP into a writable folder. Open the inner Plan Studio
+   folder with AGENTS.md and Example as a local Windows project in Codex.
+   The launcher uses native Windows PowerShell. No SDK or CAD software is needed.
+2. Start a new chat. Try these messages in order.
 
-$plan-studio Show me the Courtyard sample. Save it as a new project called First. Give me the interactive plan and keep it editable.
+$plan-studio Show me the Waterside campus example. Keep the saved project and give me the interactive drawing.
 
-In Building B, level 03, apartment North 08, move the bedroom's west wall 30 cm to the left. Keep the other apartments and floors unchanged. Show me before and after.
+On Building B, levels 03 to 07, preview option 2. Keep the cores and grid fixed. If the other floors stay unchanged, apply it in a new folder. Show me before and after.
 
-For your own project, replace the example with your brief. Include dimensions,
-number of buildings, floor counts, apartment mix, orientation and any fixed cores.
-Ask Codex to flag anything it cannot fit. Review the assumptions and geometry.
+3. For an existing building, give the agent a DXF or IFC and name a known
+   dimension, the storey and any fixed zones. For a new design, describe the
+   footprint, north, floor counts, entrances, cores and intended apartment mix.
+   Ask the agent to flag anything it cannot fit.
+
+Open Example\index.html to explore the included Waterside campus. Select a room,
+choose Keep fixed or describe a change. Copy the request into Codex or save
+request.json and give it to the agent with the matching design.plan.json.
+Keep the whole output folder so that later revisions can use the exact save.
 
 If the skill picker is missing, start a new local chat in this folder and say
-"Read AGENTS.md and use Plan Studio to show me the Courtyard sample."
+"Read AGENTS.md and use Plan Studio to show me the campus example."
 
-To look around first, open Example\index.html in a browser. Select a building,
-level, apartment or room. Copy a change request into Codex. Keep the output
-folder, especially design.plan.json, so you can continue in another chat.
+To run the same workflow directly from PowerShell in this folder, use
 
-Optional editor for a single floor
+& ".\.agents\skills\plan-studio\plan.cmd" --sample campus --bundle first
+& ".\.agents\skills\plan-studio\plan.cmd" --input first\design.plan.json --level B/03-07 --variant-id variant-02 --keep cores --keep grid --preview
+& ".\.agents\skills\plan-studio\plan.cmd" --input first\design.plan.json --level B/03-07 --variant-id variant-02 --keep cores --keep grid --bundle revised
+
+Optional review app
 Open Start Studio.cmd, then visit http://127.0.0.1:5127 in a browser.
-Use Open to load an individual floor's design.plan.json. For a multi-building
-project use the files in plans\<type> or ask the agent to edit a specific level.
-Stop the editor with Ctrl+C. The offline review works without this step.
+Use Open plan to load the whole site or a single floor. Check the arrows and
+scope, apply the queued changes, then use Save and All files to keep them.
+Notes are for your agent. Stop the app with Ctrl+C.
 
-Plan Studio produces design studies. Cores are reserved spaces. Ask your
-architect to check stairs, egress, accessibility, structure and local rules.
+See Plan handoff.md for office rules and BIM coordination. These are residential
+design studies. Stairs, egress, accessibility, structure, services and local
+rules need review by the design team.

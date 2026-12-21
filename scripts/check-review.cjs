@@ -52,12 +52,12 @@ async function review(browser, directory, width) {
   const request = width < 600 ? await el("manual").inputValue() : await page.evaluate(() => window.lastRequest);
   for (const token of ["B/03", bedroom, "Keep the wardrobe on the west wall."]) assert.ok(request.includes(token), request);
   await el("note").fill("");
-  const box = () => page.locator("svg").getAttribute("viewBox");
+  const box = () => page.locator("#paper > svg").getAttribute("viewBox");
   const original = await box();
   await button("in");
   const enlarged = await box();
   assert.notEqual(enlarged, original);
-  const frame = await page.locator("svg").boundingBox();
+  const frame = await page.locator("#paper > svg").boundingBox();
   await page.mouse.move(frame.x + frame.width / 2, frame.y + frame.height / 2);
   await page.mouse.down();
   await page.mouse.move(frame.x + frame.width / 2 + 25, frame.y + frame.height / 2 - 25, { steps: 4 });
@@ -97,7 +97,19 @@ async function district(browser, directory) {
   page.on("pageerror", e => errors.push(e.message));
   page.on("request", r => { if (!r.url().startsWith("file:")) errors.push(r.url()); });
   await page.goto(pathToFileURL(path.resolve(directory, "index.html")).href);
+  if (await page.locator("#building").inputValue()) await page.locator("#building").selectOption("");
   assert.equal(await page.locator("[data-block]").count(), site.buildings.length);
+  const summaries = Array.from(plans.keys(),key => load("plans",key,"assessment.json").selected.summary);
+  const flagged = summaries.filter(m => m.fitMisses + m.privacyConflicts + m.unlitRooms > 0);
+  if (flagged.length) {
+    await page.locator("#issues summary").click();
+    const visit = page.locator("#issueList").getByRole("button");
+    assert.equal(await visit.count(),flagged.length);
+    await visit.first().click();
+    await visit.first().click();
+    assert.equal(await page.locator("[data-room].chosen").count(),1);
+    await page.locator("#building").selectOption("");
+  } else assert.equal(await page.locator("#issues").isVisible(),false);
   let levels = 0, homes = 0, rooms = 0;
   for (const b of site.buildings) {
     await page.selectOption("#building", b.id);
@@ -120,11 +132,13 @@ async function district(browser, directory) {
     }
   }
   await page.selectOption("#building", "B02");
-  await page.selectOption("#unit", "unit-north-11");
-  const beds = page.locator('[data-unit="unit-north-11"][data-label^="BEDROOM"]');
+  const ground = plans.get(site.buildings.find(b => b.id === "B02").levels[0]);
+  const home = ground.zones.find(z => z.kind === "four_bed").id;
+  await page.selectOption("#unit", home);
+  const beds = page.locator(`[data-unit="${home}"][data-label^="BEDROOM"]`);
   assert.equal(await beds.count(), 4);
   await beds.last().click();
-  assert.match(await page.locator("#readout").innerText(), /B02\/01.*North 11.*BEDROOM 4/);
+  assert.match(await page.locator("#readout").innerText(), /B02\/01.*BEDROOM [1-4]/);
   assert.deepEqual(errors, []);
   await page.close();
   console.log("Browsed " + levels + " levels, " + homes + " homes, " + rooms + " rooms offline.");

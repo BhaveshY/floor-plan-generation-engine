@@ -1,53 +1,45 @@
 # Plan Studio
 
-Plan Studio is a local floor plan toolkit for agents. Give Codex or Claude Code a residential brief. It can generate checked alternatives, return a dimensioned sketch, revise a specific room and export a coordinated set of drawings. You can review each result in a single offline HTML file.
+Use an agent to turn a residential brief into floor plans, compare alternatives and change a room or a stack of floors. Plan Studio runs locally. Each result includes an offline drawing, the editable project and checked CAD files. You can work in the same conversation throughout.
+
+> $plan-studio Show the Waterside campus. In Building B, compare option 2 on levels 3–7. Keep the cores and grid fixed, check the rest of the site and show me what changed.
 
 ## Use with an agent
 
-- **Windows** — Extract the x64 or ARM64 ZIP. Open the **Plan Studio** folder containing **AGENTS.md** in Codex as a local Windows project. Start a chat and type `$plan-studio Show me the Courtyard sample.` The skill and runtime are included. [Windows instructions](docs/windows.txt)
-- **Mac** — The portable Mac archive includes its own runtime. Open **Install skill.command** once. In a new chat, use `$plan-studio` in Codex or `/plan-studio` in Claude Code.
-- **Source checkout** — With the .NET 8 SDK, open the repository in Codex. The [Plan Studio skill](.agents/skills/plan-studio/SKILL.md) runs `plan.cmd` on Windows and `plan` on macOS or Linux. Run `./scripts/install-skill.command` on macOS or Linux to link it for other projects.
-
-> Use Plan Studio. Show me the Courtyard sample. On level 03 of Building B, grow the bedroom in North 08 by moving the left wall 30 cm. Keep the rest of the site fixed and show me what changed.
-
-The [Courtyard example](samples/floor-plan-generation/courtyard-site.json) has 400 homes in four buildings. The [Garden district example](samples/floor-plan-generation/garden-district-site.json) uses six floor types across 12 buildings and includes three- and four-bedroom apartments. The agent can also start from a [single apartment](samples/floor-plan-generation/apartment-120-input.json) or create a brief from scratch. No design application or model API is required by the engine.
+- **Windows** — Extract the x64 or ARM64 ZIP and open the inner **Plan Studio** folder containing **AGENTS.md** as a local Windows Codex project. [Windows instructions](docs/windows.txt)
+- **Mac** — The portable archive includes a runtime. Open **Install skill.command** once. In a new chat use `$plan-studio` in Codex or `/plan-studio` in Claude Code.
+- **Source** — Open this checkout with the .NET 8 SDK. The [skill](.agents/skills/plan-studio/SKILL.md) runs `plan.cmd` on Windows and `plan` on macOS and Linux. Run `./scripts/install-skill.command` on macOS or Linux to link it for other projects.
 
 ```sh
-./.agents/skills/plan-studio/plan --sample courtyard --bundle outputs/first
-./.agents/skills/plan-studio/plan --input outputs/first/design.plan.json \
-  --level B/03 --move unit-north-08-bedroom-3.west=0.30 --bundle outputs/revised
+plan=./.agents/skills/plan-studio/plan
+"$plan" --sample campus --bundle outputs/first
+"$plan" --input outputs/first/design.plan.json --level B/03-07 --keep cores --keep grid --variant-id variant-02 --preview
+"$plan" --input outputs/first/design.plan.json --level B/03-07 --keep cores --keep grid --variant-id variant-02 --bundle outputs/revised
 ```
 
-Open `outputs/revised/index.html`. Use **Before** to compare the edit. Choose **Site** to navigate the buildings. Keep `design.plan.json` for the next request. The site IFC includes the placed storeys, and each distinct floor has a local SVG, DXF and building model. See [the handoff guide](docs/plan-handoff.md) for units, constraints, limits and BIM coordination.
+Open `outputs/revised/index.html`. Use **Before** or **Changes**. Select **Site** for the whole development. Keep `design.plan.json` for the next change. **Save request** ties your instructions to this exact project.
+
+## Choose a starting point
+
+| Task | Starting point |
+| --- | --- |
+| One connected apartment | [Apartment 120](samples/floor-plan-generation/apartment-120-input.json) |
+| Homes around a stair, lift and shaft | [Landing](samples/floor-plan-generation/landing-floor.json) |
+| Irregular plate, angled façade, turns or void | [Gallery](samples/floor-plan-generation/gallery-floor.json), [Bent hall](samples/floor-plan-generation/bent-floor.json), [Courtyard loop](samples/floor-plan-generation/court-floor.json) |
+| Compare walks for larger homes and all homes | [Terrace](samples/floor-plan-generation/terrace-floor.json) with `--priority family-access` or `--priority access` |
+| Several buildings and a split wing | [Campus](samples/floor-plan-generation/campus-site.json) |
+| 1,856 homes across 117 storeys, six floor types and aligned services | [Riverside](samples/floor-plan-generation/riverside-site.json) |
+| Earlier corridor design with the same site, for comparison | [Garden district](samples/floor-plan-generation/garden-district-site.json) |
+| Existing drawing | `--survey existing.ifc --storey "Level 1" --bundle survey` or `--survey existing.dxf --bundle survey` |
+| Print conventions and mandatory limits | [Practice standard](samples/floor-plan-generation/practice-office.json) with `--office` |
+
+Read [the handoff guide](docs/plan-handoff.md) for measured geometry, office templates, approved apartment libraries, site revisions, commands and BIM import. Use `--ai-manifest` for machine-readable options. See [third-party notices](THIRD-PARTY-NOTICES.md) for dependencies.
 
 ## Optional browser studio
 
-If you want the visual app, run one of these commands from the repo folder.
+Run `./scripts/run-web.sh` or `.\scripts\run-web.ps1`. The scripts can prepare a local .NET SDK. The Mac and Windows ZIPs include a **Start Studio** launcher. Open [Plan Studio](http://127.0.0.1:5127), drop in a saved project and select a room. Adjust a highlighted partition or opening, keep selected objects fixed and choose the scope. Apply queued changes, undo or redo, and save the complete ZIP. Text notes stay with you until you give them to the agent.
 
-Windows double-click:
-
-```text
-scripts\run-web.bat
-```
-
-Windows PowerShell:
-
-```powershell
-.\scripts\run-web.ps1
-```
-
-macOS/Linux:
-
-```bash
-./scripts/run-web.sh
-```
-
-On macOS you can also double-click `scripts/start-studio.command`. Open [the studio](http://127.0.0.1:5127). Use the same browser and address to see your autosaved draft.
-
-1. Choose **Apartment 120**, type a brief or open a JSON input. The deterministic parser understands common English and German wording. Signed-in Codex and Claude CLIs are optional brief readers.
-2. Select an option, choose **Edit**, then select a room. Type a precise size or drag a shared wall. Review the adjacent rooms and use **Run checks** after dragging.
-3. **Save** writes a portable `.plan.json` with the brief, input, active option and edits. **Open** regenerates and checks the chosen layout.
-4. **Export** downloads checked IFC, DXF and model JSON or prints a scaled A3 sheet. The original hypergraph and legacy adapter payloads remain unavailable for manual edits. **Download plan report** records their freshness separately from validation.
+The [previous single-floor editor](http://127.0.0.1:5127/index.html) is still available for older projects, freehand adjustments and its optional 3D view. Its optional signed-in CLI readers are separate from the headless workflow.
 
 ## Run the CLI directly
 
@@ -97,9 +89,9 @@ dotnet run --project FloorPlanGeneration.Cli -- --list-samples
 ## What is included
 
 - `FloorPlanGeneration/` - deterministic C# engine, geometry validation, topology graph, portable hypergraph output, candidate generation, ranking, diagnostics.
-- `FloorPlanGeneration.Exchange/` - building model, IFC and DXF writers, with no external CAD dependency.
-- `FloorPlanGeneration.Cli/` - command-line runner and drawing exporter.
-- `FloorPlanGeneration.Web/` - local web app for editing inputs, generating variants, previewing layouts, and inspecting diagnostics.
+- `FloorPlanGeneration.Exchange/` - measured building model, polygon geometry, drafting and BIM writers.
+- `FloorPlanGeneration.Cli/` - headless residential solver, site coordination, survey intake, shared review and command-line runner.
+- `FloorPlanGeneration.Web/` - loopback review app and optional single-floor workbench.
 - `FloorPlanGeneration.Tests/` - xUnit tests for valid generation and failure diagnostics.
 - `schemas/*.schema.json` - published JSON Schema artifacts for the input and output contracts.
 - `docs/floor-plan-generation-engine.md` - detailed architecture, schemas, Rhino layer naming, and MVP limitations.
@@ -143,7 +135,6 @@ Or, with .NET 8 already on PATH:
 
 ```bash
 dotnet build FloorPlanGeneration.sln
-dotnet test FloorPlanGeneration.sln --no-build
 
 dotnet run --project FloorPlanGeneration.Cli -- \
   --sample rectangular-core \
@@ -214,7 +205,7 @@ dotnet pack FloorPlanGeneration.Cli/FloorPlanGeneration.Cli.csproj --configurati
 dotnet tool install FloorPlanGeneration.Cli \
   --tool-path .tools \
   --add-source FloorPlanGeneration.Cli/bin/Release \
-  --version 0.1.0
+  --version 0.2.0
 
 .tools/floorplan-gen --list-samples
 .tools/floorplan-gen --sample rectangular-core --output outputs/rectangular-core-output.json --summary
@@ -240,32 +231,37 @@ The CLI is designed to be agent-friendly:
 
 ## Checking the studio and exports
 
-Run the .NET tests with the server stopped. Generate the two site bundles above for the review and IFC checks. For the optional browser checks, start the studio on port 5127 with `FLOORPLAN_AI_PROVIDER=off`. The QA tools require Node.js and Python 3.10+ and install separately from the product. The examples use a POSIX shell and [uv](https://docs.astral.sh/uv/).
+Run the end-to-end workflows on a fresh output directory with the built launcher. The scripts also accept the portable Mac launcher. Start Studio on port 5127 for the browser round trip. The QA tools install separately from the product. The examples below use a POSIX shell, Python 3.11 and Node.js.
 
 ```sh
-npm install --prefix .tools/qa playwright
-.tools/qa/node_modules/.bin/playwright install chromium
-export NODE_PATH="$PWD/.tools/qa/node_modules"
-./.agents/skills/plan-studio/plan --sample garden-district --bundle outputs/district
-node scripts/check-review.cjs outputs/revised outputs/district
-node scripts/check-studio.cjs outputs/qa outputs/revised/plans/B-03 outputs/district/plans/terrace-ground
-./.agents/skills/plan-studio/plan --input outputs/first/design.plan.json --level B/03 \
-  --apply-floor outputs/qa/agent-floor.plan.json --bundle outputs/returned
-cmp outputs/revised/site.ifc outputs/returned/site.ifc
-uv run --python 3.11 --with ifcopenshell --with shapely --with numpy \
-  python scripts/check-site.py outputs/revised --before outputs/first --changed B/03 --express
-uv run --python 3.11 --with ifcopenshell --with shapely --with numpy python scripts/check-site.py outputs/district
-uv run --python 3.11 --with shapely python scripts/check-apartments.py
-uv run --python 3.11 --with ifcopenshell --with ezdxf --with shapely --with jsonschema --with pytest \
-  python scripts/check-exchange.py outputs/qa/apartment-120 outputs/qa/option-2 outputs/qa/edited outputs/qa/reopened outputs/qa/family
-python3 adapters/grasshopper/test_fp_generate.py
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip install ifcopenshell pytest ezdxf numpy shapely jsonschema
+npm install --prefix .qa playwright
+export NODE_PATH="$PWD/.qa/node_modules"
+.qa/node_modules/.bin/playwright install chromium
+
+plan=./.agents/skills/plan-studio/plan
+python scripts/check-agent-workflow.py --plan "$plan" --output outputs/commission
+python scripts/check-survey.py --plan "$plan" --output outputs/imports
+node scripts/check-workspace.cjs outputs/live "$plan"
+python scripts/check-exchange.py outputs/commission/Approved/plan outputs/imports/landing/plan outputs/imports/gallery/plan
+python scripts/check-site.py 'outputs/commission/Campus revised' --before outputs/commission/Campus \
+  --changed B/03,B/04,B/05,B/06,B/07 --express
+python scripts/check-site.py 'outputs/commission/District revised' --before outputs/commission/District \
+  --changed B02/03,B02/04,B02/05,B02/06,B02/07 --topology
+python scripts/check-site.py 'outputs/commission/Riverside revised' --before outputs/commission/Riverside \
+  --changed B02/03,B02/04,B02/05,B02/06,B02/07
+python scripts/check-site.py 'outputs/commission/New mix' --before 'outputs/commission/Riverside revised' \
+  --changed B02/03,B02/04,B02/05,B02/06,B02/07 --topology
+"$plan" --sample courtyard --bundle outputs/courtyard
+"$plan" --input outputs/courtyard/design.plan.json --level B/03 --move unit-north-08-bedroom-3.west=0.30 --bundle outputs/bedroom
+node scripts/check-review.cjs outputs/bedroom 'outputs/commission/Riverside revised'
 ```
 
-The studio check saves real downloads and screenshots under `outputs/qa/`. The apartment check measures coverage, access and openings across a fixed matrix of briefs. The exchange check reads the resulting IFC, DXF and JSON back with independent libraries. Test the final files in the target design application before issuing them.
+The live workflow compares the entire downloaded ZIP with an independent command-line run. The offline workflow navigates the full building schedule at multiple viewport widths. The exchange checks reopen DXF and IFC with independent readers. Add `--duplex /path/to/Duplex_A_20110907.ifc` to the survey run for the [public Duplex A model](https://github.com/compas-dev/compas_ifc/blob/0daa70547a272302db3d970066b366b569eab106/data/Duplex_A_20110907.ifc). External drawings stay outside the product.
 
-On macOS, `scripts/package-mac.sh` creates a portable archive for the architecture of the local SDK in `.dotnet/`. The archive contains the runtime, agent skill, installer, studio, CLI and handoff guide. It is unsigned.
-
-With Python 3 and the .NET 8 SDK, run `python3 scripts/package-windows.py --arch x64` or `--arch arm64` from any supported build host. The script checks the Microsoft runtime ZIP against its pinned SHA-512 digest, publishes the CLI and editor, generates the Courtyard example and writes a portable project under `outputs/`. Use `--runtime-dir` to reuse a downloaded runtime.
+For portable builds run `scripts/package-mac.sh` on macOS with a matching SDK in `.dotnet`, or `python3 scripts/package-windows.py --arch x64` or `--arch arm64` with Python 3 and a .NET 8 SDK. Windows builds verify a pinned Microsoft runtime ZIP and accept `--runtime-dir` to reuse it.
 
 ## Design Principles
 
@@ -280,4 +276,4 @@ With Python 3 and the .NET 8 SDK, run `python3 scripts/package-windows.py --arch
 
 ## Scope
 
-Connected apartments use one rectangular envelope, up to four bedrooms and an optional pinned entry. Older single-dwelling inputs keep the band generator unless they enable the connected settings. Site projects use counts, straight halls and aligned vertical cores on stacked residential floors. Individual building studies also support rectangular, L-shaped and moderately irregular orthogonal strategies. Generation is a bounded search. Treat plans as schematic studies and have a professional review clearances, code compliance and construction details. See [the roadmap](docs/roadmap.md).
+These are residential design studies. Connected single dwellings use a rectangular envelope. The polygon solver supports explicit bays, irregular outlines, voids, fixed zones and piecewise-linear access. The search is bounded and may miss a feasible subdivision. Stairs and lifts reserve space. Professional design and review are needed for stairs, egress, accessibility, structure, glazing performance and services. The handoff is IFC2X3 and layered DXF. Native application import and reload require separate checks. See [the roadmap](docs/roadmap.md).

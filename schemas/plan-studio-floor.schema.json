@@ -1,0 +1,147 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://bhaveshy.github.io/floor-plan-generation-engine/schemas/plan-studio-floor.schema.json",
+  "title": "Plan Studio residential floor in local metres",
+  "type": "object",
+  "properties": {
+    "schemaVersion": {"const": "plan-studio-floor-2.0"},
+    "id": {"type": "string", "maxLength": 120, "minLength": 1, "pattern": "^[a-zA-Z0-9_-]+$"},
+    "name": {"type": "string", "maxLength": 120, "minLength": 1},
+    "outline": {"$ref": "#/$defs/ring"},
+    "voids": {"type": "array", "items": {"$ref": "#/$defs/ring"}, "minItems": 0, "maxItems": 64},
+    "fixed": {"type": "array", "items": {"$ref": "#/$defs/fixed"}, "minItems": 0, "maxItems": 256},
+    "circulation": {"type": "array", "items": {"$ref": "#/$defs/route"}, "minItems": 0, "maxItems": 64},
+    "entrances": {"type": "array", "items": {"$ref": "#/$defs/point"}, "minItems": 0, "maxItems": 128},
+    "blindEdges": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {"start": {"$ref": "#/$defs/point"}, "end": {"$ref": "#/$defs/point"}},
+        "required": ["start", "end"],
+        "additionalProperties": false
+      },
+      "minItems": 0,
+      "maxItems": 256
+    },
+    "mix": {
+      "type": "object",
+      "propertyNames": {"enum": ["studio", "one_bed", "two_bed", "three_bed", "four_bed"]},
+      "additionalProperties": {"type": "integer", "minimum": 0, "maximum": 256},
+      "maxProperties": 5,
+      "description": "Total count by type, including reserved bays. A traced brief may start empty. Set the mix before solving."
+    },
+    "areaM2": {
+      "type": "object",
+      "propertyNames": {"enum": ["studio", "one_bed", "two_bed", "three_bed", "four_bed"]},
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "min": {"type": "number", "minimum": 16, "maximum": 2000},
+          "max": {"type": "number", "minimum": 16, "maximum": 2000}
+        },
+        "required": ["min", "max"],
+        "additionalProperties": false
+      },
+      "maxProperties": 5
+    },
+    "bays": {"type": "array", "items": {"$ref": "#/$defs/bay"}, "minItems": 0, "maxItems": 256},
+    "openingLocations": {
+      "type": "object",
+      "propertyNames": {"type": "string", "maxLength": 120, "minLength": 1, "pattern": "^[a-zA-Z0-9_-]+$"},
+      "additionalProperties": {"$ref": "#/$defs/point"},
+      "maxProperties": 2048
+    },
+    "grid": {
+      "type": "object",
+      "properties": {
+        "x": {
+          "type": "array",
+          "items": {"type": "number", "minimum": -1000000, "maximum": 1000000},
+          "minItems": 0,
+          "maxItems": 1024
+        },
+        "y": {
+          "type": "array",
+          "items": {"type": "number", "minimum": -1000000, "maximum": 1000000},
+          "minItems": 0,
+          "maxItems": 1024
+        },
+        "module": {"anyOf": [{"const": 0}, {"type": "number", "minimum": 0.05, "maximum": 100}]},
+        "required": {"type": "boolean"}
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "variants": {"type": "integer", "minimum": 1, "maximum": 20},
+    "seed": {"type": "integer", "minimum": -2147483648, "maximum": 2147483647},
+    "slabDepth": {"type": "number", "minimum": 0.1, "maximum": 0.65},
+    "exteriorM": {"type": "number", "minimum": 0.08, "maximum": 0.7},
+    "partyM": {"type": "number", "minimum": 0.08, "maximum": 0.6},
+    "partitionM": {"type": "number", "minimum": 0.06, "maximum": 0.4},
+    "doorM": {"type": "number", "minimum": 0.65, "maximum": 1.5},
+    "northDegrees": {"type": "number", "minimum": -360, "maximum": 360},
+    "maximumWalkM": {"type": "number", "exclusiveMinimum": 0}
+  },
+  "required": ["schemaVersion", "id", "name", "outline"],
+  "additionalProperties": false,
+  "$defs": {
+    "point": {
+      "type": "object",
+      "properties": {
+        "x": {"type": "number", "minimum": -1000000, "maximum": 1000000},
+        "y": {"type": "number", "minimum": -1000000, "maximum": 1000000}
+      },
+      "required": ["x", "y"],
+      "additionalProperties": false
+    },
+    "ring": {"type": "array", "items": {"$ref": "#/$defs/point"}, "minItems": 3, "maxItems": 512},
+    "room": {
+      "type": "object",
+      "properties": {
+        "id": {"type": "string", "maxLength": 120, "minLength": 1, "pattern": "^[a-zA-Z0-9_-]+$"},
+        "kind": {"type": "string", "maxLength": 120, "minLength": 1, "pattern": "^[a-zA-Z0-9_-]+$"},
+        "outline": {"$ref": "#/$defs/ring"}
+      },
+      "required": ["id", "kind", "outline"],
+      "additionalProperties": false
+    },
+    "fixed": {
+      "type": "object",
+      "properties": {
+        "id": {"type": "string", "maxLength": 64, "minLength": 1, "pattern": "^[a-zA-Z0-9_-]+$"},
+        "outline": {"$ref": "#/$defs/ring"},
+        "entry": {"$ref": "#/$defs/point"},
+        "kind": {"enum": ["core", "stair", "lift", "shaft", "column", "service"]}
+      },
+      "required": ["id", "kind", "outline"],
+      "additionalProperties": false
+    },
+    "route": {
+      "type": "object",
+      "properties": {
+        "id": {"type": "string", "maxLength": 64, "minLength": 1, "pattern": "^[a-zA-Z0-9_-]+$"},
+        "kind": {"enum": ["corridor", "gallery", "landing"]},
+        "axis": {"type": "array", "items": {"$ref": "#/$defs/point"}, "minItems": 2, "maxItems": 128},
+        "width": {"type": "number", "minimum": 0.9, "maximum": 12},
+        "outline": {"$ref": "#/$defs/ring"}
+      },
+      "required": ["id", "kind", "axis"],
+      "additionalProperties": false
+    },
+    "bay": {
+      "type": "object",
+      "properties": {
+        "id": {"type": "string", "maxLength": 64, "minLength": 1, "pattern": "^[a-zA-Z0-9_-]+$"},
+        "outline": {"$ref": "#/$defs/ring"},
+        "entry": {"$ref": "#/$defs/point"},
+        "type": {"enum": ["studio", "one_bed", "two_bed", "three_bed", "four_bed"]},
+        "template": {"type": "string", "maxLength": 121, "minLength": 1},
+        "rooms": {"type": "array", "items": {"$ref": "#/$defs/room"}, "minItems": 1, "maxItems": 80},
+        "generated": {"type": "boolean"}
+      },
+      "required": ["id", "type", "outline"],
+      "additionalProperties": false,
+      "not": {"required": ["template", "rooms"]}
+    }
+  }
+}

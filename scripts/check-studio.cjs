@@ -6,7 +6,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { chromium } = require("playwright");
 
-const url = process.env.FP_TEST_URL || "http://127.0.0.1:5127/";
+const url = process.env.FP_TEST_URL || "http://127.0.0.1:5127/index.html";
 const directory = path.resolve(process.argv[2] || "outputs/qa");
 const file = (name) => path.join(directory, name);
 const read = (name) => JSON.parse(fs.readFileSync(file(name), "utf8"));

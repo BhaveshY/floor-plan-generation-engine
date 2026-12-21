@@ -10,7 +10,7 @@ namespace FloorPlanGeneration.Exchange;
 // the space. Fixtures are not exported as modelled IFC equipment.
 internal sealed partial class SvgWriter
 {
-    private void Room(PlanSpace room, IEnumerable<ModelOpening> openings, Dictionary<string, bool> vertical)
+    private void Room(PlanSpace room, IEnumerable<ModelOpening> openings, Dictionary<string, Axis2> direction)
     {
         Bounds2 box = Bounds2.FromPoints(room.Boundary);
         List<Bounds2> blocked = new List<Bounds2>();
@@ -21,29 +21,30 @@ internal sealed partial class SvgWriter
             bool window = cut.Kind == "window";
             double length = cut.Width / 2 + .08;
             double depth = window ? .17 : cut.Kind == "passage" ? .75 : cut.Width + .08;
-            double u = vertical[cut.HostWall] ? depth : length;
-            double v = vertical[cut.HostWall] ? length : depth;
-            Point2 p = cut.Location;
-            Bounds2 obstacle = new Bounds2(p.X - u, p.Y - v, p.X + u, p.Y + v);
+            Axis2 axis = direction[cut.HostWall];
+            double u = axis.Along(cut.Location);
+            Bounds2 obstacle = Bounds2.FromPoints(Geo.Outline(axis.Strip(u - length, u + length, -depth, depth)));
             (window ? glass : blocked).Add(obstacle);
             if (cut.Kind == "door")
             {
-                int side = vertical[cut.HostWall] ? Math.Sign(p.X - box.Center().X) : Math.Sign(box.Center().Y - p.Y);
-                if (cut.Swing == side) swings.Add(obstacle);
+                if (Math.Sign(axis.Offset(box.Center())) == cut.Swing) swings.Add(obstacle);
             }
         }
         HashSet<Bounds2> used = new HashSet<Bounds2>();
-        string label = room.Label ?? room.Kind.Replace('_', ' ').ToUpperInvariant();
-        string area = M(room.Area) + " m²";
+        string label = model.Style?.RoomNames.GetValueOrDefault(room.Kind) ?? room.Label ?? room.Kind.Replace('_', ' ').ToUpperInvariant();
+        string area = model.Style?.Stamp(room, model.Measurements?.GetValueOrDefault(room.Id), false) ?? M(room.Area) + " m²";
+        NetTopologySuite.Geometries.Polygon? shape = Math.Abs(box.Area - room.Area) > .00001 ? Geo.Poly(room.Boundary) : null;
         double chars = Math.Max(label.Length * .72, area.Length * .57);
-        double size = Math.Min(.218, Math.Min(box.Width / (chars + .7), box.Height * .2));
+        double size = Math.Min(model.Style?.Pen(model.Style.LabelMm) ?? .218, Math.Min(box.Width / (chars + .7), box.Height * .2));
         List<Point2> anchors = new List<Point2> { box.Center() };
         for (int j = 1; j < 10; j++)
             for (int i = 1; i < 10; i++) anchors.Add(new Point2(box.MinX + box.Width * i / 10, box.MinY + box.Height * j / 10));
-        Point2 center = box.Center();
+        Point2 center = shape == null ? box.Center() : Geo.Label(room.Boundary);
+        anchors.Add(center);
         anchors = anchors.OrderBy(p => p.DistanceTo(center)).ToList();
         bool Clear(Bounds2 r, bool text = false) => r.MinX > box.MinX + .10 && r.MinY > box.MinY + .10 &&
             r.MaxX < box.MaxX - .10 && r.MaxY < box.MaxY - .10 &&
+            (shape == null || shape.Covers(Geo.Box(r.MinX, r.MinY, r.MaxX, r.MaxY))) &&
             !(text ? swings : blocked).Any(b => b.Intersects(r, -.025)) && !used.Any(b => b.Intersects(r, -.05));
         Bounds2 Label(Point2 p) => new Bounds2(p.X - size * chars * .5, p.Y - size * 1.2, p.X + size * chars * .5, p.Y + size * 1.2);
         while (size > .095 && !anchors.Any(p => Clear(Label(p), true))) size *= .9;
@@ -94,7 +95,33 @@ internal sealed partial class SvgWriter
             Add("</g>");
         }
 
-        if (Math.Abs(box.Area - room.Area) < 0.00001)
+        if (shape != null && model.Style?.Furniture != false && model.Measurements?.GetValueOrDefault(room.Id)?.Fit is { Fits: true } test)
+        {
+            List<Point2> rectangle = test.Reserved!;
+            Axis2 a = new(rectangle[0], rectangle[1]), b = new(rectangle[3], rectangle[2]);
+            double Gap(Axis2 e) => shape.Boundary.Distance(Geo.Pt(e.At(e.Length / 2)));
+            (Axis2 back, Axis2 front) = Gap(a) < Gap(b) ? (a, b) : (b, a);
+            Axis2 inward = new(back.A, front.A);
+            Point2 far = inward.At(test.DepthM);
+            Axis2 edge = new(far, new(far.X + back.X * test.WidthM, far.Y + back.Y * test.WidthM));
+            NetTopologySuite.Geometries.Polygon footprint = Geo.Poly(new[] { back.A, back.B, edge.B, edge.A });
+            bool ClearOfItem(Point2 p)
+            {
+                Bounds2 r = Label(p);
+                return !footprint.Intersects(Geo.Box(r.MinX, r.MinY, r.MaxX, r.MaxY));
+            }
+            if (free.Any(ClearOfItem))
+            {
+                free.RemoveAll(p => !ClearOfItem(p));
+                string kind = test.Item == "worktop" ? "counter" : test.Item;
+                string m = $"{N(back.X)} {N(-back.Y)} {N(inward.X)} {N(-inward.Y)} {N(X(back.A.X))} {N(Y(back.A.Y))}";
+                Add("<g class=\"fittings\" stroke=\"#829192\" stroke-width=\".015\" fill=\"#fcfdfc\">");
+                Add($"<g data-symbol=\"{kind}\" transform=\"matrix({m})\">");
+                Symbol(kind, test.WidthM, test.DepthM);
+                Add("</g></g>");
+            }
+        }
+        if (shape == null && model.Style?.Furniture != false)
         {
             Add("<g class=\"fittings\" stroke=\"#829192\" stroke-width=\".015\" stroke-linejoin=\"round\" fill=\"#fcfdfc\">");
             switch (room.Kind)
@@ -136,7 +163,7 @@ internal sealed partial class SvgWriter
             Add("</g>");
         }
         Point2 anchor = free.FirstOrDefault() ?? center;
-        Add("<g style=\"paint-order:stroke;stroke:white;stroke-width:.058;stroke-linejoin:round\">");
+        Add($"<g data-stamp=\"{Safe(room.Id)}\" paint-order=\"stroke\" stroke=\"white\" stroke-width=\".058\" stroke-linejoin=\"round\">");
         Text(X(anchor.X), Y(anchor.Y) - size * .2, size, label, "700");
         Text(X(anchor.X), Y(anchor.Y) + size * 1.04, size * .91, area, "400");
         Add("</g>");

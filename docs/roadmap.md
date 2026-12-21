@@ -4,6 +4,13 @@ Plan Studio generates and revises individual apartments, residential floors and 
 
 ## Available now
 
+- Polygon floors with angled façades, voids, fixed zones, explicit bays, multiple access patterns and optional grids.
+- Measured room dimensions, walks, furniture reservations, orientation, service adjacency and office-specific drawing rules.
+- Protected geometry, approved apartment libraries, measured alternatives, scoped previews and before-and-after overlays.
+- DXF and IFC survey intake with an uncertainty report and an independent file readback workflow.
+- Split-level wings, variable floor heights, site-wide wet-area and orientation reports.
+- Shared offline and local review, checked changes, matching project requests and Mac and Windows portable builds.
+
 - Published Draft 2020-12 JSON Schema artifacts for input and output under `schemas/`.
 - CLI schema tooling via `--print-input-schema`, `--print-output-schema` and `--print-model-schema`.
 - Schema version `1.3` policy documented in `schemas/README.md`.
@@ -24,8 +31,8 @@ Plan Studio generates and revises individual apartments, residential floors and 
 
 ## Remaining work
 
-1. Replace the interval-based candidate splitter with a stronger polygon partitioning/optimization layer for highly concave plans and competing corridor networks.
-2. Expand validation to egress distance, travel paths, accessible clearances, shaft/fire separation, facade/window ratios, and local code profiles.
+1. Extend the bounded polygon search to more deeply concave plates, complex cores and competing route networks.
+2. Add verified egress and accessibility profiles, detailed fire separation, daylight simulation and paths across split-level connections.
 3. Add explicit Rhino/Grasshopper adapter projects for `FP Boundary`, `FP Fixed Elements`, `FP Generate`, `FP Diagnostics`, `FP Variant Picker`, `FP Hypergraph`, and `FP Bake Variant`.
 4. Verify the IFC reference workflow inside supported Revit and Vectorworks releases. Record mapping, placement and reload behaviour.
 5. Broaden golden contract fixtures as new geometry strategies and validation profiles become externally stable.

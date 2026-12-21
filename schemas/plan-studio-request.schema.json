@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://bhaveshy.github.io/floor-plan-generation-engine/schemas/plan-studio-request.schema.json",
+  "title": "Plan Studio request for an exact saved design",
+  "type": "object",
+  "properties": {
+    "schemaVersion": {"const": "plan-studio-request-1.0"},
+    "basis": {"type": "string", "maxLength": 64, "minLength": 64, "pattern": "^[0-9A-F]{64}$"},
+    "level": {"type": "string", "maxLength": 130, "minLength": 1},
+    "variantId": {"type": "string", "maxLength": 100, "minLength": 1},
+    "priority": {
+      "enum": [
+        "balanced",
+        "family-access",
+        "access",
+        "daylight",
+        "usable-area",
+        "furniture",
+        "privacy",
+        "services",
+        "simplicity",
+        "circulation"
+      ]
+    },
+    "focus": {"type": "string", "maxLength": 256, "minLength": 1},
+    "comment": {
+      "type": "string",
+      "maxLength": 1500,
+      "minLength": 0,
+      "description": "Agent context only. Translate into typed changes before applying."
+    },
+    "keep": {
+      "type": "array",
+      "items": {"type": "string", "maxLength": 256, "minLength": 1},
+      "minItems": 0,
+      "maxItems": 2048
+    },
+    "release": {
+      "type": "array",
+      "items": {"type": "string", "maxLength": 256, "minLength": 1},
+      "minItems": 0,
+      "maxItems": 2048
+    },
+    "moves": {
+      "type": "array",
+      "items": {"type": "string", "maxLength": 256, "minLength": 1},
+      "minItems": 0,
+      "maxItems": 32
+    }
+  },
+  "required": ["schemaVersion", "basis"],
+  "additionalProperties": false,
+  "not": {"required": ["variantId", "priority"]}
+}

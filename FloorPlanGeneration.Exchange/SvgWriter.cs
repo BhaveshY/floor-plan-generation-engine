@@ -53,23 +53,40 @@ internal sealed partial class SvgWriter(BuildingModel model)
         Header(w, h, scale);
         string slab = PathOf(model.Slab.Outer, P) + string.Concat(model.Slab.Holes.Select(r => PathOf(r, P)));
         Add($"<path d=\"{slab}\" fill-rule=\"evenodd\" fill=\"#f2f4f3\" stroke=\"{Ink}\" stroke-width=\"0.025\"/>");
-        foreach (PlanSpace zone in model.Zones.Where(z => z.Kind is "core" or "stair" or "lift" or "shaft" or "corridor" or "unoccupied"))
+        foreach (PlanSpace zone in model.Zones.Where(z => WalkNetwork.Common(z) || WalkNetwork.Vertical(z) ||
+            z.Kind is "shaft" or "column" or "unoccupied" or "service"))
         {
-            string pattern = zone.Kind is "corridor" or "unoccupied" ? "#e9eeed" : "url(#core)";
-            Add($"<path d=\"{PathOf(zone.Boundary, P)}\" fill=\"{pattern}\" stroke=\"{Fine}\" stroke-width=\".02\"/>");
-            if (zone.Kind == "unoccupied") continue;
+            string pattern = WalkNetwork.Common(zone) || zone.Kind == "unoccupied" ? "#e9eeed" :
+                zone.Kind is "stair" or "lift" ? "#ffffff" : zone.Kind == "column" ? Ink : "url(#core)";
+            Add($"<path data-zone=\"{Safe(zone.Id)}\" d=\"{PathOf(zone.Boundary, P)}\" fill=\"{pattern}\" stroke=\"{Fine}\" stroke-width=\".02\"/>");
+            if (zone.Kind is "unoccupied" or "column") continue;
+            if (SpecialZone(zone)) continue;
             Bounds2 b = Bounds2.FromPoints(zone.Boundary);
-            string label = zone.Kind == "corridor" ? "CORRIDOR" : zone.Id.ToUpperInvariant().Replace('-', ' ');
+            string label = WalkNetwork.Common(zone) ? zone.Kind.ToUpperInvariant() : zone.Id.ToUpperInvariant().Replace('-', ' ');
             double size = Math.Min(0.33, Math.Min(b.Height * 0.18, b.Width / (label.Length * 0.88)));
-            Point2 c = b.Center();
-            Add("<g style=\"paint-order:stroke;stroke:#f2f4f3;stroke-width:.075;stroke-linejoin:round\">");
+            Point2 c = Geo.Label(zone.Boundary);
+            double clip = Geo.Poly(zone.Boundary).Boundary.Distance(Geo.Pt(c));
+            if (WalkNetwork.Common(zone))
+            {
+                Axis2[] edges = Geo.Sides(zone.Boundary).OrderByDescending(e => e.Length).ToArray();
+                Axis2 along = edges[0];
+                if (Math.Abs(along.Y) > .9 && clip < 1.65 && edges.Length > 4)
+                {
+                    Add($"<g transform=\"translate({P(c)}) rotate(-90)\">");
+                    Text(0, .08, .23, label, "700");
+                    Add("</g>");
+                    continue;
+                }
+                size = Math.Min(size, .24);
+            }
+            Add("<g paint-order=\"stroke\" stroke=\"#f2f4f3\" stroke-width=\".075\" stroke-linejoin=\"round\">");
             Text(X(c.X), Y(c.Y) + size * 0.35, size, label, "700");
             Add("</g>");
         }
         foreach (PlanSpace space in model.Spaces)
         {
             string path = PathOf(space.Boundary, P);
-            string label = space.Label ?? space.Kind;
+            string label = model.Style?.RoomNames.GetValueOrDefault(space.Kind) ?? space.Label ?? space.Kind;
             string detail = Safe(label + " · " + M(space.Area) + " m²");
             bool tiled = space.Kind is "bathroom" or "guest_wc" or "utility" or "balcony";
             string color = tiled ? "#f5f8f8" : "#ffffff";
@@ -78,11 +95,11 @@ internal sealed partial class SvgWriter(BuildingModel model)
             if (tiled) Add($"<path d=\"{path}\" fill=\"url(#tile)\" pointer-events=\"none\"/>");
         }
         Add("<g pointer-events=\"none\">");
-        Dictionary<string, bool> vertical = model.Walls.ToDictionary(wall => wall.Id, wall => wall.Run.Vertical);
+        Dictionary<string, Axis2> direction = model.Walls.ToDictionary(wall => wall.Id, wall => wall.Frame());
         ILookup<string, ModelOpening> openings = model.Openings.SelectMany(o => o.ConnectsSpaces.Select(id => (id, o))).ToLookup(p => p.id, p => p.o);
         foreach (PlanSpace room in model.Spaces)
         {
-            Room(room, openings[room.Id], vertical);
+            Room(room, openings[room.Id], direction);
         }
         foreach (ModelWall wall in model.Walls) Wall(wall);
         Dimensions(true, false);
@@ -90,7 +107,62 @@ internal sealed partial class SvgWriter(BuildingModel model)
         Dimensions(false, false);
         Dimensions(false, true);
         Add("</g></g></svg>");
-        return _svg.ToString();
+        return _svg.ToString().Replace("\r\n", "\n");
+    }
+
+    // Schematic symbols inside a reserved zone. They carry no riser-count
+    // or stair-design claim in the model or the exchange files.
+    private bool SpecialZone(PlanSpace zone)
+    {
+        if (zone.Kind is not ("stair" or "lift" or "shaft")) return false;
+        Bounds2 box = Bounds2.FromPoints(zone.Boundary);
+        if (Math.Abs(box.Area - zone.Area) > .001) return false;
+        Point2 ll = new(box.MinX + .14, box.MinY + .14);
+        double w = box.Width - .28, d = box.Height - .28;
+        if (w < .6 || d < .6) return false;
+        Add($"<g data-reserved=\"{Safe(zone.Id)}\">");
+        if (zone.Kind == "stair" && Math.Min(w, d) > 1.6 && Math.Max(w, d) > 3.5)
+        {
+            bool vertical = d > w;
+            double width = vertical ? w : d, depth = vertical ? d : w;
+            ModelOpening? door = model.Openings.Find(o => o.ConnectsSpaces.Contains(zone.Id));
+            bool flip = door != null && (vertical ? door.Location.Y > box.Center().Y : door.Location.X > box.Center().X);
+            Point2 At(double u, double v)
+            {
+                if (flip) (u, v) = (width - u, depth - v);
+                return vertical ? new(ll.X + u, ll.Y + v) : new(ll.X + v, ll.Y + u);
+            }
+            void Bar(double a, double b, double x, double y, double weight = .017) => Stroke(At(a, b), At(x, y), weight, Fine);
+            double mid = width / 2, start = 1.09, end = depth - .93;
+            int steps = Math.Max(5, (int)Math.Round((end - start) / .285));
+            for (int i = 0; i <= steps; i++)
+            {
+                double v = start + i * (end - start) / steps;
+                Bar(0, v, mid - .045, v);
+                Bar(mid + .045, v, width, v);
+            }
+            foreach (double x in new[] { mid - .045, mid + .045 }) Bar(x, start, x, end, .026);
+            double a = mid * .5, b = mid * 1.5;
+            Bar(a, start, a, end + .37, .032);
+            Bar(a, end + .37, b, end + .37, .032);
+            Bar(b, end + .37, b, start, .032);
+            Bar(b, start, b - .10, start + .20, .032);
+            Bar(b, start, b + .10, start + .20, .032);
+            Point2 tag = At(a, end + .66);
+            Text(X(tag.X), Y(tag.Y) + .055, .15, "UP", "600");
+        }
+        else
+        {
+            Stroke(ll, new(ll.X + w, ll.Y + d), .018, Fine);
+            Stroke(new(ll.X, ll.Y + d), new(ll.X + w, ll.Y), .018, Fine);
+            string label = zone.Kind.ToUpperInvariant();
+            double font = Math.Min(.19, w / (label.Length * .85));
+            Add("<g paint-order=\"stroke\" stroke=\"white\" stroke-width=\".10\" stroke-linejoin=\"round\">");
+            Text(X(box.Center().X), Y(box.Center().Y) + .35 * font, font, label, "700");
+            Add("</g>");
+        }
+        Add("</g>");
+        return true;
     }
 
     private void Header(double w, double h, double s)
@@ -107,7 +179,9 @@ internal sealed partial class SvgWriter(BuildingModel model)
         double area = new Polygon2("", model.Slab.Outer).Area() - model.Slab.Holes.Sum(r => new Polygon2("", r).Area());
         double footer = h + 1.92 * s;
         double length = w >= 36 ? 5 : w >= 15 ? 3 : w >= 6 ? 2 : 1;
-        string key = M(area) + " m²   /   WALL AXES   /   " + model.VariantId.ToUpperInvariant();
+        string stamp = model.Style?.RoomStamp switch { "usable" => "USABLE AREA", "clear" => "CLEAR SIZES", _ => "WALL AXES" };
+        string dims = model.Style == null ? "" : "   /   " + model.Style.Dimensions + "   /   1∶" + model.Style.Scale;
+        string key = M(area) + " m²   /   " + stamp + dims + "   /   " + model.VariantId.ToUpperInvariant();
         double size = Math.Min(0.17 * s, (w + 1.7 * s - length) / (key.Length * 0.66));
         Text(left, footer, size, key, "600", "start");
         Add($"<g transform=\"translate({N(right - length)} {N(footer - 0.07 * s)})\">");
@@ -144,7 +218,7 @@ internal sealed partial class SvgWriter(BuildingModel model)
                 Line(x - .061 * s, y + sign * .061, x + .061 * s, y - sign * .061, .025);
                 if (i == 0) continue;
                 double length = x - marks[i - 1];
-                string number = M(length);
+                string number = model.Style?.Dimension(length) ?? M(length);
                 double size = Math.Min((overall ? .205 : .177) * s, length / (number.Length * .77));
                 if (size < .06) continue;
                 string position = Pair(x - length / 2, y * s);
@@ -159,13 +233,17 @@ internal sealed partial class SvgWriter(BuildingModel model)
 
     private void Wall(ModelWall wall)
     {
-        PlanEdge axis = wall.Body;
-        Point2 At(double along, double normal) => axis.Vertical ? new Point2(axis.Axis - normal, along) : new Point2(along, axis.Axis + normal);
+        Axis2 axis = wall.Frame();
+        Point2 At(double along, double normal) => axis.At(along, normal);
+        double fine = model.Style?.Pen(model.Style.DetailMm) ?? .015;
+        Add($"<g data-wall=\"{Safe(wall.Id)}\">");
         void Solid(double lo, double hi)
         {
-            if (hi > lo) Stroke(axis.At(lo), axis.At(hi), wall.Kind == "balcony_guard" ? 0.055 : wall.Thickness, Ink);
+            if (hi <= lo) return;
+            if (wall.Bevel) Add($"<path d=\"{PathOf(wall.Profile(lo, hi), P)}\" fill=\"{Ink}\"/>");
+            else Stroke(axis.At(lo), axis.At(hi), wall.Kind == "balcony_guard" ? 0.055 : wall.Thickness, Ink);
         }
-        double pos = axis.Lo;
+        double pos = -wall.StartExtension;
         foreach (ModelOpening o in model.Openings.Where(o => o.HostWall == wall.Id).OrderBy(o => axis.Along(o.Location)))
         {
             double from = axis.Along(o.Location) - o.Width / 2;
@@ -173,25 +251,30 @@ internal sealed partial class SvgWriter(BuildingModel model)
             pos = from + o.Width;
             if (o.Kind == "window")
             {
+                Add($"<g data-window=\"{Safe(o.Id)}\">");
                 Stroke(axis.At(from), axis.At(pos), wall.Thickness, "#ffffff");
                 double half = wall.Thickness * 0.38;
-                foreach (double d in new[] { -half, 0, half }) Stroke(At(from, d), At(pos, d), 0.017, Blue);
+                foreach (double d in new[] { -half, 0, half }) Stroke(At(from, d), At(pos, d), fine, Blue);
                 for (int i = 0; i <= o.PaneCount; i++)
                 {
                     double at = from + i * o.Width / o.PaneCount;
                     Stroke(At(at, -half), At(at, half), 0.022, Blue);
                 }
+                Add("</g>");
             }
             else if (o.Kind == "door")
             {
                 Add($"<g data-door=\"{Safe(o.Id)}\">");
                 Point2 leaf = At(from, o.Swing * o.Width);
-                Stroke(axis.At(from), leaf, 0.035, Ink);
+                Stroke(axis.At(from), leaf, model.Style?.Pen(model.Style.CutMm) ?? .035, Ink);
                 string arc = $"M{P(axis.At(pos))} A{N(o.Width)} {N(o.Width)} 0 0 {(o.Swing > 0 ? 0 : 1)} {P(leaf)}";
-                Add($"<path d=\"{arc}\" fill=\"none\" stroke=\"#647570\" stroke-width=\"0.015\"/>");
+                string dash = model.Style?.DoorSymbol == "dashed" ? " stroke-dasharray=\".08 .05\"" : "";
+                if (model.Style?.DoorSymbol != "leaf")
+                    Add($"<path d=\"{arc}\" fill=\"none\" stroke=\"#647570\" stroke-width=\"{N(fine)}\"{dash}/>");
                 Add("</g>");
             }
         }
-        Solid(pos, axis.Hi);
+        Solid(pos, axis.Length + wall.EndExtension);
+        Add("</g>");
     }
 }

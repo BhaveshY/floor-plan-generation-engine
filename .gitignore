@@ -24,3 +24,7 @@ __pycache__/
 # Akkurat Std is a commercially licensed typeface (Lineto) — provide it locally,
 # never commit it. See FloorPlanGeneration.Web/wwwroot/fonts/README.md
 FloorPlanGeneration.Web/wwwroot/fonts/Akkurat*.otf
+
+# Local end-to-end tooling
+.venv/
+.qa/

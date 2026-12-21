@@ -15,43 +15,87 @@ namespace FloorPlanGeneration.Cli;
 // the page. A private brief, file path and agent credentials never do.
 internal static class Review
 {
-    private static void Render(string folder, object data)
+    internal static string Asset(string name)
     {
-        using Stream template = typeof(Review).Assembly.GetManifestResourceStream("review.html")!;
-        using StreamReader reader = new StreamReader(template);
-        string html = reader.ReadToEnd().Replace("/*PLAN_DATA*/null", JsonSerializer.Serialize(data, StudioProject.Json));
-        File.WriteAllText(Path.Combine(folder, "index.html"), html);
+        using Stream template = typeof(Review).Assembly.GetManifestResourceStream(name)!;
+        using StreamReader reader = new(template);
+        return reader.ReadToEnd().Replace("\r\n", "\n");
     }
+
+    internal static string Template(string json = null)
+    {
+        const string policy = "<meta http-equiv=\"Content-Security-Policy\" " +
+            "content=\"default-src 'none'; img-src data:; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'\">";
+        string html = Asset("review.html");
+        if (json == null) return html.Replace("<!--POLICY-->", "")
+            .Replace("<!--STYLE-->", "<link rel=\"stylesheet\" href=\"/api/studio/review.css?v=20261221-11\">")
+            .Replace("<!--APPLICATION-->", "<script src=\"/api/studio/review.js?v=20261221-11\"></script>");
+        return html.Replace("<!--POLICY-->", policy)
+            .Replace("<!--STYLE-->", "<style>" + Asset("review.css") + "</style>")
+            .Replace("<!--APPLICATION-->", "<script>" + Asset("review.js").Replace("/*PLAN_DATA*/null", json) + "</script>");
+    }
+
+    private static void Render(string folder, object data, Action<object> browser)
+    {
+        if (browser != null) browser(data);
+        else File.WriteAllText(Path.Combine(folder, "index.html"), Template(JsonSerializer.Serialize(data, StudioProject.Json)));
+    }
+
+    private static string Basis(string folder) => Locked.Hash(File.ReadAllText(Path.Combine(folder, "design.plan.json")));
 
     private static object Page(string folder, StudioProject project)
     {
-        BuildingModel before = project.Before;
         Revision delta = project.Delta;
         string[] units = delta == null ? Array.Empty<string>() :
             delta.Rooms.Select(s => s.UnitId).Concat(delta.Doors.Select(d => d.UnitId)).Distinct().ToArray();
+        DesignStudy study = project.Study;
+        string Read(string name) => File.ReadAllText(Path.Combine(folder, name + ".svg"));
+        Bounds2 box = Bounds2.FromPoints(study.Choice.Slab.Outer);
         return new
         {
-            svg = File.ReadAllText(Path.Combine(folder, "plan.svg")),
-            previous = before == null ? null : PlanExchange.Render(before, "svg").Text,
+            minX = box.MinX, maxY = box.MaxY, study.Feasible, study.Tested, study.Priority,
+            current = study.Choice.VariantId,
+            kept = project.Protected?.Select(p => p.Id) ?? Array.Empty<string>(),
+            grid = project.GridSignature != null, polygon = project.Blueprint != null, dimensions = project.Office?.Drawing?.Dimensions ?? "m",
+            moves = JsonSerializer.Deserialize<JsonElement>(File.ReadAllBytes(Path.Combine(folder, "moves.json"))),
+            print = JsonSerializer.Deserialize<JsonElement>(File.ReadAllBytes(Path.Combine(folder, "print.json"))),
+            choices = study.Shortlist.Select((p, i) => new
+            {
+                p.Model.VariantId, study.Options[i].Reason, p.Metrics, p.Evidence.Routes, p.Evidence.Rotation,
+                rooms = p.Evidence.Rooms.Select(r => new
+                {
+                    r.Id, r.Unit, r.Use, r.UsableM2, r.ShortM, r.LongM, r.ClearRectangle, r.GlassM2, r.ShaftGapM, r.Habitable,
+                    orientation = r.Glazing.Select(g => g.BearingDegrees),
+                    privacy = p.Evidence.Privacy.FirstOrDefault(a => a.Room == r.Id)?.Reason,
+                    item = r.Fit?.Item, fits = r.Fit?.Fits, reserved = r.Fit?.Reserved,
+                    widthM = r.Fit?.WidthM, depthM = r.Fit?.DepthM, approachM = r.Fit?.ApproachM
+                }),
+                zones = p.Model.Zones.Where(z => WalkNetwork.Vertical(z) || WalkNetwork.Common(z) || z.Kind is "shaft" or "column" or "service")
+                    .Select(z => new { z.Id, z.Kind, area = Math.Round(z.Area, 2) }),
+                svg = Read(i == 0 ? "plan" : p.Model.VariantId)
+            }).ToArray(),
+            previous = project.Before == null ? null : Read("previous"),
+            overlay = project.Before == null ? null : Read("changes"),
             changed = delta?.Rooms.Select(s => s.Id) ?? Array.Empty<string>(),
             moved = delta?.Doors.Select(d => d.Id) ?? Array.Empty<string>(),
+            added = delta?.Added.Count, removed = delta?.Removed.Count, modified = delta?.Modified.Count,
             focus = units.Length == 1 ? units[0] : null
         };
     }
 
-    public static void Single(string folder, StudioProject project, BuildingModel model) =>
-        Render(folder, new { name = model.ProjectName, drawings = new { plan = Page(folder, project) } });
+    public static void Single(string folder, StudioProject project, BuildingModel model, Action<object> browser) =>
+        Render(folder, new { name = model.ProjectName, basis = Basis(folder), drawings = new { plan = Page(folder, project) } }, browser);
 
-    public static void Site(string folder, SitePlan site, Dictionary<string, FloorDrawing> drawings, string level)
+    public static void Site(string folder, SitePlan site, Dictionary<string, FloorDrawing> drawings, string[] scope, Action<object> browser)
     {
         string svg = SiteSketch(site, drawings);
         File.WriteAllText(Path.Combine(folder, "site.svg"), svg);
         Render(folder, new
         {
-            site.Name, level, site.Buildings, site = svg,
+            site.Name, level = scope.FirstOrDefault(), scope, site.Buildings, site = svg, basis = Basis(folder),
             drawings = drawings.ToDictionary(pair => pair.Key,
                 pair => Page(Path.Combine(folder, "plans", pair.Key), pair.Value.Project))
-        });
+        }, browser);
     }
 
     private static string N(double n) => n.ToString("0.####", CultureInfo.InvariantCulture);
@@ -89,9 +133,9 @@ internal static class Review
             Add($"<title>{description}</title>");
             string footprint = PathOf(model.Slab.Outer) + string.Concat(model.Slab.Holes.Select(PathOf));
             Add($"<path d=\"{footprint}\" stroke=\"#152727\" stroke-width=\".26\" fill=\"#fafbf9\" fill-rule=\"evenodd\"/>");
-            foreach (PlanSpace z in model.Zones.Where(z => z.Kind is "core" or "stair" or "corridor" or "lift" or "shaft"))
+            foreach (PlanSpace z in model.Zones.Where(z => WalkNetwork.Common(z) || WalkNetwork.Vertical(z) || z.Kind == "shaft"))
             {
-                string color = z.Kind == "corridor" ? "#d9e3de" : "#b2c5bd";
+                string color = WalkNetwork.Common(z) ? "#d9e3de" : "#b2c5bd";
                 Add($"<path d=\"{PathOf(z.Boundary)}\" fill=\"{color}\"/>");
             }
             foreach (ModelWall wall in model.Walls)
@@ -102,8 +146,8 @@ internal static class Review
             foreach (ModelOpening cut in model.Openings)
             {
                 ModelWall host = model.Walls.First(w => w.Id == cut.HostWall);
-                double dx = host.Start.X == host.End.X ? 0 : cut.Width / 2;
-                double dy = dx == 0 ? cut.Width / 2 : 0;
+                Axis2 axis = host.Frame();
+                double dx = axis.X * cut.Width / 2, dy = axis.Y * cut.Width / 2;
                 Point2 a = new Point2(cut.Location.X - dx, cut.Location.Y - dy);
                 Point2 end = new Point2(cut.Location.X + dx, cut.Location.Y + dy);
                 string color = cut.Kind == "window" ? "#9fbfc1" : "#fff";
@@ -124,9 +168,10 @@ internal static class Review
             Add($"<text text-anchor=\"middle\" y=\".49\" font-weight=\"600\" fill=\"white\" font-size=\"1.32\">{caption}</text></g></g>");
         }
         List<FloorDrawing> all = site.Buildings.SelectMany(b => b.Levels.Select(key => drawings[key])).ToList();
-        string key = $"{site.Buildings.Count} BUILDINGS    /    {all.Count} STOREYS    /    {all.Sum(d => d.Units)} UNITS    /    {N(all.Sum(d => d.Area))} m²";
+        int count = site.Buildings.Count(b => b.WingOf == null);
+        string key = $"{count} BUILDINGS    /    {all.Count} STOREYS    /    {all.Sum(d => d.Units)} UNITS    /    {N(all.Sum(d => d.Area))} m²";
         Add(Caption(s * 5, height - 4.2 * s, Math.Min(1.2, area.Width / (s * .75 * key.Length)), key));
         Add("</g></svg>");
-        return text.ToString();
+        return text.ToString().Replace("\r\n", "\n");
     }
 }

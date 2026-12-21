@@ -5,7 +5,9 @@ using System.Linq;
 using System.Net;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Threading;
 using System.Threading.Tasks;
+using FloorPlanGeneration.Cli;
 using FloorPlanGeneration;
 using FloorPlanGeneration.Schema;
 using FloorPlanGeneration.Exchange;
@@ -34,6 +36,7 @@ Dictionary<string, string> samples = new Dictionary<string, string>(StringCompar
 };
 
 WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
+builder.Services.AddResponseCompression(options => options.MimeTypes = new[] { "application/json" });
 builder.Services.Configure<Microsoft.AspNetCore.Http.Json.JsonOptions>(options =>
 {
     ConfigureJson(options.SerializerOptions);
@@ -64,7 +67,7 @@ app.Use(async (context, next) =>
     });
 
     HttpRequest request = context.Request;
-    if (request.Path.StartsWithSegments("/api/prompt"))
+    if (request.Path.StartsWithSegments("/api/prompt") || request.Path.StartsWithSegments("/api/studio"))
     {
         IPAddress remote = context.Connection.RemoteIpAddress;
         string host = request.Host.Host;
@@ -75,18 +78,47 @@ app.Use(async (context, next) =>
             origin.Length > 0 && !string.Equals(origin, request.Scheme + "://" + request.Host, StringComparison.OrdinalIgnoreCase))
         {
             context.Response.StatusCode = StatusCodes.Status403Forbidden;
-            await context.Response.WriteAsJsonAsync(new { error = "local_only", message = "Use the brief reader from local Plan Studio." });
+            await context.Response.WriteAsJsonAsync(new { error = "local_only", message = "Use Plan Studio on this computer." });
             return;
         }
     }
     await next();
 });
-app.UseDefaultFiles();
+
 app.UseStaticFiles(new StaticFileOptions
 {
     OnPrepareResponse = context =>
     {
         ApplyResponseCachePolicy(context.Context.Request.Path, context.Context.Response);
+    }
+});
+
+// A site review embeds vector plans and evidence for each option. Compress that response only.
+app.UseWhen(c => c.Request.Path == "/api/studio/review", branch => branch.UseResponseCompression());
+app.MapGet("/", () => Results.Content(BrowserWorkspace.Html, "text/html"));
+app.MapGet("/api/studio/review.js", () => Results.Content(BrowserWorkspace.Script, "text/javascript"));
+app.MapGet("/api/studio/review.css", () => Results.Content(BrowserWorkspace.Styles, "text/css"));
+SemaphoreSlim studio = new(1, 1);
+app.MapPost("/api/studio/{operation}", async (string operation, HttpRequest httpRequest, CancellationToken cancelled) =>
+{
+    if (operation is not ("review" or "bundle")) return Results.NotFound();
+    if (!IsJsonRequest(httpRequest)) return Results.StatusCode(415);
+    try
+    {
+        BrowserRequest request = await ReadBoundedJsonBodyAsync<BrowserRequest>(httpRequest, 32 * 1024 * 1024);
+        await studio.WaitAsync(cancelled);
+        BrowserResult result;
+        try { result = BrowserWorkspace.Open(request, operation == "bundle"); }
+        finally { studio.Release(); }
+        return result.Archive == null
+            ? Results.Content(result.Json, "application/json", statusCode: result.Status)
+            : Results.Stream(result.Archive, "application/zip", "plan-studio.zip");
+    }
+    catch (PayloadTooLargeException) { return Results.StatusCode(413); }
+    catch (JsonException) { return Results.BadRequest(new { message = "Check the project and revision format." }); }
+    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+    {
+        return Results.Problem("Check local storage for space to prepare the drawing.");
     }
 });
 
@@ -124,10 +156,17 @@ app.MapGet("/api/health", async () =>
 app.MapGet("/api/manifest", () => Results.Json(new
 {
     name = "floor-plan-engine-web-api",
-    version = "0.1.0",
+    version = "0.2.0",
     contract = "Local JSON API for validating and generating floor plan variants.",
     endpoints = new object[]
     {
+        new
+        {
+            method = "POST",
+            path = "/api/studio/review or /api/studio/bundle",
+            body = "{ sample } or { document, change? }",
+            result = "Local checked drawing and exact project text, or complete ZIP with CAD exports."
+        },
         new
         {
             method = "GET",
@@ -149,7 +188,7 @@ app.MapGet("/api/manifest", () => Results.Json(new
         new
         {
             method = "GET",
-            path = "/api/schemas/input or /api/schemas/output or /api/schemas/model",
+            path = "/api/schemas/{floor|site|office|request|input|output|model|studio-edit}",
             result = "Packaged JSON Schema artifact."
         },
         new
@@ -247,28 +286,11 @@ app.MapGet("/api/fonts", () =>
 
 app.MapGet("/api/schemas/{kind}", async (string kind) =>
 {
-    string fileName;
-    if (string.Equals(kind, "input", StringComparison.OrdinalIgnoreCase))
+    string fileName = CliApplication.SchemaFile(kind);
+    if (fileName == null) return Results.BadRequest(new
     {
-        fileName = "floor-plan-engine-input.schema.json";
-    }
-    else if (string.Equals(kind, "output", StringComparison.OrdinalIgnoreCase))
-    {
-        fileName = "floor-plan-engine-output.schema.json";
-    }
-    else if (string.Equals(kind, "model", StringComparison.OrdinalIgnoreCase))
-    {
-        fileName = "building-model.schema.json";
-    }
-    else if (string.Equals(kind, "studio-edit", StringComparison.OrdinalIgnoreCase))
-    {
-        fileName = "studio-edited-plan.schema.json";
-    }
-    else
-    {
-        return Results.BadRequest(new { error = "invalid_schema_kind", message = "Use 'input', 'output', 'model' or 'studio-edit'." });
-    }
-
+        error = "invalid_schema_kind", message = "Use floor, site, office, request, input, output, model or studio-edit."
+    });
     string json = await ReadArtifactOrNullAsync(Path.Combine("schemas", fileName));
     if (json == null)
     {

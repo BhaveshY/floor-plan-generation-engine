@@ -6,10 +6,12 @@ Requires ifcopenshell, pytest (for EXPRESS), ezdxf, shapely and jsonschema.
 import json
 import math
 import sys
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 import ezdxf
 from ezdxf import bbox
+from ezdxf.lldxf.encoding import decode_dxf_unicode
 import ifcopenshell
 import ifcopenshell.geom
 import ifcopenshell.util.unit
@@ -19,6 +21,7 @@ from shapely.geometry import LineString, Polygon, box
 from shapely.ops import unary_union
 
 from ifc_mesh import measure
+from plan_evidence import verify_rooms
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -32,8 +35,28 @@ def near(actual, expected, label):
         raise AssertionError(f"{label}: got {actual}, expected {expected}")
 
 
+def direction(wall):
+    a, b = point(wall["start"]), point(wall["end"])
+    length = math.dist(a, b)
+    assert length > 0
+    return (b[0] - a[0]) / length, (b[1] - a[1]) / length
+
+
 def check(prefix):
     model = json.loads(Path(f"{prefix}.model.json").read_text(encoding="utf-8"))
+    folder = Path(prefix).parent
+    if Path(prefix).name == "plan" and (folder / "assessment.json").exists():
+        verify_rooms(folder, model)
+    profile = folder / "office.json"
+    style = (json.loads(profile.read_text(encoding="utf-8")).get("drawing") or {}) if profile.exists() else {}
+    if style:
+        print_info = json.loads((folder / "print.json").read_text(encoding="utf-8"))
+        svg = ET.parse(folder / "print.svg").getroot()
+        assert print_info["scale"] == style["scale"]
+        for dimension, span in zip(("width", "height"), svg.attrib["viewBox"].split()[2:]):
+            mm = svg.attrib[dimension]
+            assert mm.endswith("mm") and math.isclose(float(mm[:-2]), float(span) * 1000 / style["scale"], abs_tol=.001)
+            near(float(mm[:-2]), print_info[dimension + "Mm"], dimension)
     schema = json.loads((ROOT / "schemas/building-model.schema.json").read_text(encoding="utf-8"))
     jsonschema.validate(model, schema)
     walls = {w["id"]: w for w in model["walls"]}
@@ -54,9 +77,8 @@ def check(prefix):
     for cut in openings.values():
         host = walls[cut["hostWall"]]
         a, b = point(host["start"]), point(host["end"])
-        assert a[0] == b[0] or a[1] == b[1]
         x, y = point(cut["location"])
-        dx, dy = (0, cut["width"] / 2) if a[0] == b[0] else (cut["width"] / 2, 0)
+        dx, dy = [v * cut["width"] / 2 for v in direction(host)]
         segment = LineString([(x - dx, y - dy), (x + dx, y + dy)])
         assert LineString([a, b]).buffer(0.00001).covers(segment), cut["id"]
         assert cut["sill"] + cut["height"] <= host["height"]
@@ -71,7 +93,7 @@ def check(prefix):
     assert all(dxf.layers.get(name).is_off() for name in ("A-SPACE", "A-ZONE", "A-SLAB"))
     assert all(dxf.layers.get(name).is_on() for name in ("A-WALL", "A-DOOR", "A-GLAZ", "A-DIMS", "A-LABEL"))
     texts = drawing.query('TEXT[layer=="A-LABEL"]')
-    labels = [text.dxf.text for text in texts]
+    labels = [decode_dxf_unicode(text.dxf.text) for text in texts]
     swings = [bbox.extents([e]) for e in drawing.query('ARC[layer=="A-DOOR"]')]
     room_shapes = [Polygon(list(map(point, s["boundary"]))) for s in rooms.values()]
     for i, entity in enumerate(texts):
@@ -79,10 +101,34 @@ def check(prefix):
         assert all(not frame.has_overlap(arc) for arc in swings), ("door swing", labels[i])
         bounds = box(frame.extmin.x, frame.extmin.y, frame.extmax.x, frame.extmax.y)
         assert room_shapes[i // 2].covers(bounds), ("label outside room", labels[i])
-    assert sorted(text for text in labels if not text.endswith(" sq m")) == sorted(s["label"] for s in rooms.values())
-    assert sum(text.endswith(" sq m") for text in labels) == len(rooms)
+    assert len(labels) == 2 * len(rooms)
+    assert labels[::2] == [style.get("roomNames", {}).get(r["kind"], r["label"]) for r in rooms.values()]
+    measures = {}
+    if style:
+        study = json.loads((folder / "assessment.json").read_text(encoding="utf-8"))
+        measures = {r["id"]: r for r in study["selected"]["rooms"]}
+        for layer, key in [("A-WALL", "cutMm"), ("A-DOOR", "detailMm")]:
+            nearest = min(ezdxf.lldxf.const.VALID_DXF_LINEWEIGHTS, key=lambda n: abs(n - style[key] * 100))
+            assert dxf.layers.get(layer).dxf.lineweight == nearest
+        dims = [t.dxf.text for t in drawing.query('TEXT[layer=="A-DIMS"]')]
+        assert sum(d.endswith(" " + style["dimensions"]) for d in dims) == 2
+    for room, label in zip(rooms.values(), labels[1::2]):
+        measure_room = measures.get(room["id"])
+        if style.get("roomStamp") == "clear":
+            assert label.endswith(" m")
+            short, long = map(float, label[:-2].split(" x "))
+            assert abs(short - measure_room["shortM"]) <= .00501 and abs(long - measure_room["longM"]) <= .00501
+        else:
+            assert label.endswith(" sq m")
+            area = measure_room["usableM2"] if style.get("roomStamp") == "usable" else room["area"]
+            assert abs(float(label[:-5]) - area) <= .00501
     assert len(drawing.query('LWPOLYLINE[layer=="A-SPACE"]')) == len(rooms)
-    assert len(drawing.query('ARC[layer=="A-DOOR"]')) == sum(o["kind"] == "door" for o in openings.values())
+    arcs = drawing.query('ARC[layer=="A-DOOR"]')
+    expected = 0 if style.get("doorSymbol") == "leaf" else sum(o["kind"] == "door" for o in openings.values())
+    assert len(arcs) == expected
+    if style.get("doorSymbol") == "dashed":
+        assert "SWING" in dxf.linetypes and all(e.dxf.linetype == "SWING" for e in arcs)
+
     def panes(cut):
         return min(128, max(1, math.ceil(cut["width"] / 1.65 - 1e-8)))
 
@@ -100,13 +146,19 @@ def check(prefix):
         length = body_length(wall)
         target_footprint += (length - sum(o["width"] for o in cuts)) * wall["thickness"]
         start, end = point(wall["start"]), point(wall["end"])
-        dim = int(start[0] == end[0])
+        u, v = direction(wall)
 
-        def shift(xy, distance):
-            return (xy[0], xy[1] + distance) if dim else (xy[0] + distance, xy[1])
+        def shift(xy, distance, normal=0):
+            return (xy[0] + u * distance - v * normal, xy[1] + v * distance + u * normal)
 
-        line = LineString([shift(start, -wall["startExtension"]), shift(end, wall["endExtension"])])
-        body = line.buffer(wall["thickness"] / 2, cap_style=2)
+        a = shift(start, -wall["startExtension"])
+        b = shift(end, wall["endExtension"])
+        line = LineString([a, b])
+        h = wall["thickness"] / 2
+        da, db = (h * wall.get(side + "Skew", 0) for side in ["start", "end"])
+        body = Polygon([shift(a, -da, -h), shift(b, -db, -h), shift(b, db, h), shift(a, da, h)])
+        assert body.is_valid
+        near(body.area, length * wall["thickness"], key)
         for cut in cuts:
             center, radius = point(cut["location"]), cut["width"] / 2
             span = LineString([shift(center, -radius), shift(center, radius)])
@@ -126,7 +178,11 @@ def check(prefix):
     roots = file.by_type("IfcRoot")
     assert len({obj.GlobalId for obj in roots}) == len(roots)
     assert {wall.Tag for wall in file.by_type("IfcWall")} == set(walls)
-    assert {space.Name for space in file.by_type("IfcSpace")} == set(rooms)
+    spaces = dict(rooms)
+    if any(layer.dxf.name.startswith("PS-ROUTE-") for layer in dxf.layers):
+        shared = {"stair", "core", "lift", "shaft", "service", "column", "corridor", "landing", "gallery"}
+        spaces.update((s["id"], s) for s in model["zones"] if s["kind"] in shared)
+    assert {space.Name for space in file.by_type("IfcSpace")} == set(spaces)
     assert {void.Tag for void in file.by_type("IfcOpeningElement")} == set(openings)
     settings = ifcopenshell.geom.settings()
     settings.set(settings.USE_WORLD_COORDS, True)
@@ -140,14 +196,16 @@ def check(prefix):
         for cut in openings.values():
             if cut["hostWall"] == wall.Tag:
                 expected -= cut["width"] * cut["height"]
-        lo, hi, volume = measure(settings, wall)
+        u, v = direction(w)
+        lo, hi, volume = measure(settings, wall, (u, v))
         near(volume, expected * w["thickness"], wall.Tag)
-        dim = int(w["start"]["x"] == w["end"]["x"])
-        near(lo[dim], point(w["start"])[dim] - w["startExtension"], wall.Tag)
-        near(hi[dim], point(w["end"])[dim] + w["endExtension"], wall.Tag)
+        h = w["thickness"] / 2
+        near(lo[0], w["start"]["x"] * u + w["start"]["y"] * v - w["startExtension"] - h * abs(w.get("startSkew", 0)), wall.Tag)
+        near(hi[0], w["end"]["x"] * u + w["end"]["y"] * v + w["endExtension"] + h * abs(w.get("endSkew", 0)), wall.Tag)
+        near(hi[1] - lo[1], w["thickness"], wall.Tag)
     for space in file.by_type("IfcSpace"):
-        assert space.LongName == rooms[space.Name]["label"], space.Name
-        near(measure(settings, space)[2], rooms[space.Name]["area"] * model["storeyHeight"], space.Name)
+        assert space.LongName == spaces[space.Name].get("label", spaces[space.Name]["kind"]), space.Name
+        near(measure(settings, space)[2], spaces[space.Name]["area"] * model["storeyHeight"], space.Name)
     for void in file.by_type("IfcOpeningElement"):
         cut = openings[void.Tag]
         assert void.VoidsElements[0].RelatingBuildingElement.Tag == cut["hostWall"]
@@ -167,7 +225,8 @@ def check(prefix):
             start, end, _ = measure(settings, fill)
             for actual, expected in zip((start + end) * 0.5, (lo + hi) * 0.5):
                 near(actual, expected, void.Tag)
-            near(max((end - start)[:2]), cut["width"], void.Tag)
+            left, right, _ = measure(settings, fill, direction(walls[cut["hostWall"]]))
+            near(right[0] - left[0], cut["width"], void.Tag)
             near(end[2] - start[2], cut["height"], void.Tag)
             if cut["kind"] == "window":
                 items = fill.Representation.Representations[0].Items

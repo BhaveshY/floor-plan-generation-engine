@@ -1,0 +1,62 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://bhaveshy.github.io/floor-plan-generation-engine/schemas/plan-studio-site.schema.json",
+  "title": "Plan Studio development",
+  "type": "object",
+  "properties": {
+    "schemaVersion": {"const": "plan-studio-site-1.0"},
+    "id": {"type": "string", "maxLength": 64, "minLength": 1, "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]*$"},
+    "name": {"type": "string", "maxLength": 120, "minLength": 1},
+    "requireSharedGrid": {"type": "boolean"},
+    "minimumWetOverlap": {"type": "number", "minimum": 0, "maximum": 1},
+    "plans": {
+      "type": "object",
+      "propertyNames": {"type": "string", "maxLength": 64, "minLength": 1, "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]*$"},
+      "additionalProperties": {
+        "type": "object",
+        "description": "A complete Studio floor, residential EngineInput or saved project. Use --print-floor-schema for polygon floors.",
+        "anyOf": [
+          {
+            "properties": {"schemaVersion": {"enum": ["plan-studio-floor-2.0", "floor-plan-project-1.0"]}},
+            "required": ["schemaVersion"]
+          },
+          {"required": ["project", "floorplate"]}
+        ]
+      },
+      "maxProperties": 128,
+      "minProperties": 1
+    },
+    "buildings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {"type": "string", "maxLength": 64, "minLength": 1, "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]*$"},
+          "x": {"type": "number", "minimum": -1000000, "maximum": 1000000},
+          "y": {"type": "number", "minimum": -1000000, "maximum": 1000000},
+          "baseElevation": {"type": "number", "minimum": -10000, "maximum": 10000},
+          "floorHeight": {"type": "number", "minimum": 2.7, "maximum": 8},
+          "heights": {"type": "array", "items": {"type": "number", "minimum": 2.7, "maximum": 8}, "minItems": 1, "maxItems": 256},
+          "rotation": {"enum": [0, 90, 180, 270]},
+          "angleDegrees": {"type": "number", "minimum": -360, "maximum": 360},
+          "wingOf": {"type": "string", "maxLength": 64, "minLength": 1, "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]*$"},
+          "levels": {
+            "type": "array",
+            "items": {"type": "string", "maxLength": 64, "minLength": 1, "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]*$"},
+            "minItems": 1,
+            "maxItems": 256,
+            "description": "Floor type keys from the bottom up. First address is 01."
+          }
+        },
+        "required": ["id", "x", "y", "levels"],
+        "additionalProperties": false,
+        "if": {"required": ["angleDegrees"]},
+        "then": {"properties": {"rotation": {"const": 0}}}
+      },
+      "minItems": 1,
+      "maxItems": 128
+    }
+  },
+  "required": ["schemaVersion", "id", "name", "plans", "buildings"],
+  "additionalProperties": false
+}

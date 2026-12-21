@@ -1,6 +1,19 @@
 # Floor Plan Engine Schemas
 
-Published JSON Schema artifacts:
+## Plan Studio
+
+Use the packaged schemas with the same executable that generates each design. The CLI writes raw schemas to stdout. The local API also serves them under `/api/schemas/{kind}`.
+
+| Input | CLI | Schema |
+| --- | --- | --- |
+| Residential polygon brief | `--print-floor-schema` | [Floor](plan-studio-floor.schema.json) |
+| Multi-building schedule | `--print-site-schema` | [Site](plan-studio-site.schema.json) |
+| Office standards and apartment library | `--print-office-schema` | [Office](plan-studio-office.schema.json) |
+| Review handoff | `--print-request-schema` | [Request](plan-studio-request.schema.json) |
+
+The schema for a site describes the schedule and allowed floor types. Validate its individual briefs against their own schemas. A survey may have an empty mix until the designer confirms the programme. Generation checks relationships, coverage, connectivity and project limits. Keep saved projects intact for `--request`, which matches the exact text of the original project.
+
+## Engine and exchange artifacts
 
 - `floor-plan-engine-input.schema.json`: accepted `EngineInput` contract.
 - `floor-plan-engine-output.schema.json`: emitted `EngineOutput` contract, including each variant's simple topology graph and portable hypergraph (`DataNode` tree, nodes, hyperedges, incidence, and matrices).

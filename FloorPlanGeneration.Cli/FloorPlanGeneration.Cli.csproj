@@ -16,8 +16,13 @@
     <ProjectReference Include="..\FloorPlanGeneration.Exchange\FloorPlanGeneration.Exchange.csproj" />
   </ItemGroup>
   <ItemGroup>
+    <PackageReference Include="IxMilia.Dxf" Version="0.8.4" />
+    <PackageReference Include="Xbim.IO.MemoryModel" Version="6.1.605" />
     <EmbeddedResource Include="review.html" LogicalName="review.html" />
-    <Content Include="..\schemas\*.schema.json" Link="schemas\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
-    <Content Include="..\samples\floor-plan-generation\*.json" Link="samples\floor-plan-generation\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <EmbeddedResource Include="review.js" LogicalName="review.js" />
+    <EmbeddedResource Include="review.css" LogicalName="review.css" />
+    <Content Include="..\schemas\*.schema.json" Link="schemas\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" Pack="false" />
+    <Content Include="..\samples\floor-plan-generation\*.json" Link="samples\floor-plan-generation\%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" Pack="false" />
   </ItemGroup>
 </Project>

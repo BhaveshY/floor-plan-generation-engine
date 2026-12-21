@@ -6,6 +6,7 @@
     <Description>Validated building model and deterministic IFC and DXF writers.</Description>
   </PropertyGroup>
   <ItemGroup>
+    <PackageReference Include="NetTopologySuite" Version="2.6.0" />
     <ProjectReference Include="..\FloorPlanGeneration\FloorPlanGeneration.csproj" />
   </ItemGroup>
 </Project>

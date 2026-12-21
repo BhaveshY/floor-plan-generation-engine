@@ -1,4 +1,4 @@
 interface:
   display_name: "Plan Studio"
-  short_description: "Design and revise checked residential floor plans"
-  default_prompt: "Use $plan-studio to turn my residential brief into a checked, dimensioned floor plan."
+  short_description: "Design, compare and revise residential floor plans"
+  default_prompt: "Use $plan-studio to turn my brief into checked options. Show a dimensioned sketch, explain the trade-offs and keep the design editable."
