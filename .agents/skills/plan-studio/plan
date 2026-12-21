@@ -2,10 +2,17 @@
 # Resolve the real location when the skill is linked into an agent's folder.
 set -euo pipefail
 here="$(cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+if [[ -x "$here/engine/floorplan-gen" ]]; then
+  exec "$here/engine/floorplan-gen" "$@"
+fi
 if [[ -x "$here/../floorplan-gen" ]]; then
   exec "$here/../floorplan-gen" "$@"
 fi
 root="$(cd "$here/../../.." && pwd)"
+if [[ ! -f "$root/FloorPlanGeneration.Cli/FloorPlanGeneration.Cli.csproj" && -f "$here/install.sh" ]]; then
+  bash "$here/install.sh" --here >&2
+  exec "$here/engine/floorplan-gen" "$@"
+fi
 sdk="$root/.dotnet/dotnet"
 if [[ ! -x "$sdk" ]]; then
   sdk="$(command -v dotnet || true)"

@@ -1,14 +1,22 @@
 # Plan Studio
 
-Use an agent to turn a residential brief into floor plans, compare alternatives and change a room or a stack of floors. Plan Studio runs locally. Each result includes an offline drawing, the editable project and checked CAD files. You can work in the same conversation throughout.
+Describe a residential project in Codex. Plan Studio generates a dimensioned drawing you can open offline, an editable project and checked IFC and DXF files. Ask for revisions in the same conversation.
 
-> $plan-studio Show the Waterside campus. In Building B, compare option 2 on levels 3–7. Keep the cores and grid fixed, check the rest of the site and show me what changed.
+## Install with Codex
 
-## Use with an agent
+Open a writable project in **local Codex** and paste this message.
 
-- **Windows** — Extract the x64 or ARM64 ZIP and open the inner **Plan Studio** folder containing **AGENTS.md** as a local Windows Codex project. [Windows instructions](docs/windows.txt)
-- **Mac** — The portable archive includes a runtime. Open **Install skill.command** once. In a new chat use `$plan-studio` in Codex or `/plan-studio` in Claude Code.
-- **Source** — Open this checkout with the .NET 8 SDK. The [skill](.agents/skills/plan-studio/SKILL.md) runs `plan.cmd` on Windows and `plan` on macOS and Linux. Run `./scripts/install-skill.command` on macOS or Linux to link it for other projects.
+> Install Plan Studio from https://github.com/BhaveshY/floor-plan-generation-engine for my user. Follow INSTALL.md, generate a sample and show me the interactive drawing.
+
+Choose native Windows or WSL according to where you use Codex. Each has its own skill directory. The runtime is included, and the same skill works across projects. [Installation guide for agents](INSTALL.md) · [Portable downloads](https://github.com/BhaveshY/floor-plan-generation-engine/releases/latest)
+
+In a new chat, try a multi-building project.
+
+> $plan-studio Show me the Waterside campus. In Building B, compare option 2 on levels 3–7. Keep the cores and grid fixed. Show the difference and confirm the other floors stayed unchanged.
+
+## Run from a checkout
+
+Open this checkout with the .NET 8 SDK. The [skill](.agents/skills/plan-studio/SKILL.md) runs `plan.cmd` on Windows and `plan` on macOS and Linux. [Windows ZIP instructions](docs/windows.txt) cover using the self-contained folder directly.
 
 ```sh
 plan=./.agents/skills/plan-studio/plan
@@ -261,7 +269,7 @@ node scripts/check-review.cjs outputs/bedroom 'outputs/commission/Riverside revi
 
 The live workflow compares the entire downloaded ZIP with an independent command-line run. The offline workflow navigates the full building schedule at multiple viewport widths. The exchange checks reopen DXF and IFC with independent readers. Add `--duplex /path/to/Duplex_A_20110907.ifc` to the survey run for the [public Duplex A model](https://github.com/compas-dev/compas_ifc/blob/0daa70547a272302db3d970066b366b569eab106/data/Duplex_A_20110907.ifc). External drawings stay outside the product.
 
-For portable builds run `scripts/package-mac.sh` on macOS with a matching SDK in `.dotnet`, or `python3 scripts/package-windows.py --arch x64` or `--arch arm64` with Python 3 and a .NET 8 SDK. Windows builds verify a pinned Microsoft runtime ZIP and accept `--runtime-dir` to reuse it.
+For portable builds run `scripts/package-mac.sh` on macOS with a matching SDK in `.dotnet`, or `python3 scripts/package-windows.py --arch x64` or `--arch arm64` with Python 3 and a .NET 8 SDK. Use `python3 scripts/package-unix.py linux-x64`, `linux-arm64` or `osx-x64` to pair the managed files in the Apple silicon build with another runtime. The Python packagers verify pinned Microsoft archives and accept `--runtime-dir` to reuse them. When publishing, pin the new release and asset digests in both installers and update the two installer digests in [INSTALL.md](INSTALL.md).
 
 ## Design Principles
 

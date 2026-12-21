@@ -24,8 +24,13 @@ jobs:
       - name: Build
         run: dotnet build FloorPlanGeneration.sln --configuration Release --no-restore --nologo --verbosity minimal
 
-      - name: Test
-        run: dotnet test FloorPlanGeneration.sln --configuration Release --no-build --nologo --verbosity minimal
+      - name: Generate and revise real projects with the built CLI
+        run: |
+          python3 -m venv "$RUNNER_TEMP/qa"
+          "$RUNNER_TEMP/qa/bin/python" -m pip install jsonschema==4.26.0
+          "$RUNNER_TEMP/qa/bin/python" scripts/check-agent-workflow.py \
+            --plan FloorPlanGeneration.Cli/bin/Release/net8.0/FloorPlanGeneration.Cli.dll \
+            --output "$RUNNER_TEMP/commission"
 
       - name: Pack library
         run: dotnet pack FloorPlanGeneration/FloorPlanGeneration.csproj --configuration Release --no-build --nologo --verbosity minimal

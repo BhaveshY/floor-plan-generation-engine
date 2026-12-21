@@ -6,6 +6,7 @@ Describe the site and the decisions that matter to your agent. The agent turns t
 
 ## Start once
 
+- **Codex from a URL** — ask local Codex to install Plan Studio from https://github.com/BhaveshY/floor-plan-generation-engine following INSTALL.md. It installs the skill and engine for this user and returns an offline drawing.
 - **Windows ZIP** — extract the entire folder and open the inner **Plan Studio** folder containing **AGENTS.md** as a local Windows Codex project. Use native Windows PowerShell. The runtime is included. The starter drawing is in **Example\index.html**.
 - **Mac ZIP** — extract to a permanent location and open **Install skill.command** once. It links the bundled skill for Codex and Claude Code and preserves existing installations. The portable Mac build includes its runtime and is unsigned.
 - **Source checkout** — use the .NET 8 SDK. Open the checkout in Codex, or point an agent to `.agents/skills/plan-studio/SKILL.md`. On macOS or Linux, `./scripts/install-skill.command` builds and links the skill for other projects. Run it again after changing the source. Read-only installations use the last build.

@@ -1,9 +1,12 @@
-# Run from the extracted Windows "Plan Studio" directory.
+# Run from the extracted Windows folder or supply the installed launcher.
 # Outputs are retained for independent IFC comparison.
-param([string]$Output = "Review package")
+param(
+    [string]$Output = "Review package",
+    [string]$Launcher = '.\.agents\skills\plan-studio\plan.cmd'
+)
 
 $ErrorActionPreference = 'Stop'
-$plan = (Resolve-Path '.\.agents\skills\plan-studio\plan.cmd').Path
+$plan = (Resolve-Path -LiteralPath $Launcher).Path
 if (Test-Path -LiteralPath $Output) { throw 'Choose a new output directory.' }
 New-Item -ItemType Directory -Path $Output | Out-Null
 Push-Location -LiteralPath $Output

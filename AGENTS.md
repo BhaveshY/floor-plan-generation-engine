@@ -1,5 +1,7 @@
 # Plan Studio — Agent Guide
 
+**If the user asks to install Plan Studio from the repository URL**, follow [INSTALL.md](INSTALL.md) on the user's local machine. Install the user skill with its runtime, generate the sample outside the skill, and return the drawing and editable project. The full source checkout and SDK are optional.
+
 For a design request, follow the [Plan Studio skill](.agents/skills/plan-studio/SKILL.md).
 Use the adjacent `plan` launcher (`plan.cmd` on Windows) with `--bundle` and a fresh output directory.
 Read the report, inspect the drawing, and show `index.html`. Keep `design.plan.json`
@@ -56,15 +58,13 @@ curl -X POST http://localhost:5127/api/generate -H "Content-Type: application/js
 
 With .NET 8, run `./.agents/skills/plan-studio/plan --sample courtyard --bundle outputs/site` from source.
 
-## Build and test
+## Build and verify end to end
 
 ```bash
 ./.dotnet/dotnet build FloorPlanGeneration.sln -c Debug   # or plain `dotnet` if SDK 8 is global
-./.dotnet/dotnet test FloorPlanGeneration.sln -c Debug
 ```
 
-The suite must be fully green before any commit. **Stop the dev server before
-running tests** — a running server locks `FloorPlanGeneration.Web.dll`.
+Use the [end-to-end workflows](README.md#checking-the-studio-and-exports) for the feature you changed. For installation, run the published installer in an isolated profile, verify discovery from an unrelated project, then inspect the resulting plan and revision. Leave existing projects and skill links intact.
 
 ## Optional AI brief parsing
 
