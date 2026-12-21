@@ -35,8 +35,13 @@ createInterface({ input: server.stdout }).on("line", line => {
       .filter(skill => skill.name === "plan-studio" && skill.enabled && skill.scope === "user");
     assert.equal(matches.length, 1, "Expected one enabled user skill");
     assert.equal(realpathSync(matches[0].path), expected);
+    const metadata = matches[0].interface;
+    assert.equal(metadata.displayName, "Plan Studio by EBA");
+    for (const icon of [metadata.iconSmall, metadata.iconLarge]) {
+      assert.equal(realpathSync(icon), realpathSync(path.join(process.argv[2], "assets/mark.svg")));
+    }
     found = true;
-    console.log("Codex found the installed Plan Studio skill outside the checkout.");
+    console.log("Codex found the installed Plan Studio by EBA skill and both icons outside the checkout.");
   }
 });
 send({ id: 1, method: "initialize", params: { clientInfo: { name: "plan_studio", version: "1" } } });

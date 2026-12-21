@@ -1,7 +1,8 @@
-name: Install Plan Studio
+name: Install Plan Studio by EBA
 
 on:
   push:
+    branches: ['**']
     paths:
       - ".agents/skills/plan-studio/**"
       - ".github/workflows/install.yml"

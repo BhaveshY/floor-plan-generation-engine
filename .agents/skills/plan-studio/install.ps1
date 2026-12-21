@@ -9,17 +9,17 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
-$version = 'v0.2.0'
+$version = 'v0.3.0'
 $arch = $env:PROCESSOR_ARCHITEW6432
 if (!$arch) { $arch = $env:PROCESSOR_ARCHITECTURE }
 switch ($arch) {
     'AMD64' {
         $package = 'Plan-Studio-win-x64.zip'
-        $digest = '7ea17342f065fa8ed685e6dc60a23d5b59eba488c99c0883816176b0fec49c63'
+        $digest = '68c9862f10faa8cfdd8200cbc25701799a4226a119dba11c99189b9b06d77b1f'
     }
     'ARM64' {
         $package = 'Plan-Studio-win-arm64.zip'
-        $digest = 'e097a955edc8ed9ee31c4200d122d991a986ebc0d3a88b1c5d41b5977873c264'
+        $digest = '3522e208772c2dcf39d1e3816f74ceabb2d919897f18584f6c0e58bf3d0b1742'
     }
     default { throw 'Use native Windows PowerShell on x64 or ARM64 Windows.' }
 }
@@ -91,7 +91,7 @@ try {
         if ($Archive) {
             Copy-Item -LiteralPath $Archive -Destination $zip
         } else {
-            $url = "https://github.com/BhaveshY/floor-plan-generation-engine/releases/download/$version/$package"
+            $url = "https://github.com/BhaveshY/plan-studio-by-eba/releases/download/$version/$package"
             Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $zip
         }
         if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $digest) {
@@ -104,7 +104,7 @@ try {
         $payload = Join-Path $ready 'engine'
         New-Item -ItemType Directory -Path $ready | Out-Null
         [IO.Directory]::Move((Join-Path $portable '.agents\skills\plan-studio'), $payload)
-        foreach ($name in 'SKILL.md','agents') {
+        foreach ($name in 'SKILL.md','agents','assets') {
             Move-Item -LiteralPath (Join-Path $payload $name) -Destination $ready
         }
         foreach ($name in 'studio','licenses','THIRD-PARTY-NOTICES.md','Plan handoff.md') {
@@ -131,7 +131,7 @@ try {
     } elseif ($installed -or $present) {
         New-Example $launcher (Join-Path $stage 'check')
     }
-    Write-Output "Plan Studio $version is ready. Launcher: $launcher"
+    Write-Output "Plan Studio by EBA $version is ready. Launcher: $launcher"
 } finally {
     Remove-Item -LiteralPath $stage -Force -Recurse
 }

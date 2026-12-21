@@ -3,20 +3,20 @@
 set -euo pipefail
 
 fail() { printf '%s\n' "$*" >&2; exit 1; }
-version=v0.2.0
+version=v0.3.0
 case "$(uname -s)-$(uname -m)" in
   Darwin-arm64)
     package=Plan-Studio-osx-arm64.zip
-    digest=1137549dec8e6768904ee507da54557a62f73b668c57000989572d2869e7a2a3 ;;
+    digest=c8ce99294206492649e666d6f0a70a2a96f0def7b2be9b089fd0316a952c57cb ;;
   Darwin-x86_64)
     package=Plan-Studio-osx-x64.tar.gz
-    digest=222cca1feb69446278d953cbd433ca907dcf99ae8aaa773de3ec646cbbeb420d ;;
+    digest=2b07f1ddac9f55653ba5d8b6b18c9de64f97c7860d628830d91d82bb1b2c6dc4 ;;
   Linux-x86_64)
     package=Plan-Studio-linux-x64.tar.gz
-    digest=3a1756d54a180ca3be507afda44502ef54897e18c135f65eb70a67c65aa2f73c ;;
+    digest=622a3fee51dc926b2a9bbc6daecc43116fc6d79a876c29b35b71a034791ecb19 ;;
   Linux-aarch64|Linux-arm64)
     package=Plan-Studio-linux-arm64.tar.gz
-    digest=3df1ec8650dcaf426e8adc8d55f5eb413ba7f6b94f6bd659d8acfbb7fb26f2a3 ;;
+    digest=4f69a3b14a772fe5c143169a25f6c69efcb4c4b2fd4bad604c61b7bca97e590a ;;
   *) fail "Use PowerShell on Windows or Bash on a supported Mac or Linux machine. See INSTALL.md." ;;
 esac
 
@@ -76,7 +76,7 @@ if [[ "$installed" == no ]]; then
     cp "$archive" "$stage/$package"
   else
     curl -fsSL --retry 3 --proto '=https' --proto-redir '=https' \
-      "https://github.com/BhaveshY/floor-plan-generation-engine/releases/download/$version/$package" -o "$stage/$package"
+      "https://github.com/BhaveshY/plan-studio-by-eba/releases/download/$version/$package" -o "$stage/$package"
   fi
   checksum=(shasum -a 256)
   if command -v sha256sum >/dev/null; then checksum=(sha256sum); fi
@@ -113,4 +113,4 @@ if [[ -n "$example" ]]; then
 elif [[ "$installed" == yes || -d "$stage/ready" ]]; then
   make_example "$target/plan" "$stage/check"
 fi
-printf 'Plan Studio %s is ready. Launcher: %s/plan\n' "$version" "$target"
+printf 'Plan Studio by EBA %s is ready. Launcher: %s/plan\n' "$version" "$target"

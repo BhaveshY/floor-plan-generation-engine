@@ -23,6 +23,25 @@ try {
         return $result
     }
 
+    $landing = Invoke-Design 'Landing' @('--sample','landing')
+    $move = @('--input','Landing\design.plan.json','--move','unit-02-bedroom-1.east=0.30')
+    $blocked = & $plan @move --bundle 'Blocked' | ConvertFrom-Json
+    if ($LASTEXITCODE -ne 2 -or $blocked.diagnostics[0].code -ne 'move.access' -or (Test-Path 'Blocked')) {
+        throw 'A bedroom edit must not reroute the living room through the kitchen'
+    }
+    $paired = Invoke-Design 'Paired' ($move + @('--move','unit-02-foyer-1.east=0.30','--keep','cores','--keep','unit-01','--keep','unit-03'))
+    $again = Invoke-Design 'Reopened' @('--input','Paired\design.plan.json')
+    $model = Get-Content -LiteralPath 'Reopened\plan.model.json' -Raw -Encoding UTF8 | ConvertFrom-Json
+    $passage = $model.openings | Where-Object { $_.id -eq 'door-unit-02-living-1' }
+    if (($passage.connectsSpaces -join ',') -ne 'unit-02-foyer-1,unit-02-living-1' -or [Math]::Abs($passage.width - .91) -gt .00001) {
+        throw 'Original foyer passage changed'
+    }
+    foreach ($file in 'plan.model.json','plan.ifc','plan.dxf') {
+        if ((Get-FileHash -LiteralPath "Paired\$file").Hash -ne (Get-FileHash -LiteralPath "Reopened\$file").Hash) {
+            throw "Reopening changed $file"
+        }
+    }
+    Write-Output 'The bedroom revision retained direct foyer access and reopened with identical exports.'
     $campus = Invoke-Design 'Waterside 01' @('--sample','campus')
     if ($campus.units -ne 162 -or $campus.storeys -ne 31) { throw 'Unexpected campus schedule' }
     $options = @('--input','Waterside 01\design.plan.json','--level','B/03-07','--variant-id','variant-02','--keep','cores','--keep','grid')
