@@ -22,7 +22,7 @@ The schema for a site describes the schedule and allowed floor types. Validate i
 
 The current contract version is `1.3`. The stable file names above point at the current supported contract; each schema also carries a versioned `$id` under `/schemas/1.3/`, and engine output reports the same version in `metadata.schemaVersion`.
 
-The `Publish Schemas` GitHub Actions workflow publishes both stable and versioned paths to GitHub Pages:
+The [Plan Studio by EBA Pages workflow](https://github.com/BhaveshY/plan-studio-by-eba/actions/workflows/pages.yml) publishes the interactive example and the schemas. Use the base URL `https://bhaveshy.github.io/plan-studio-by-eba` for current downloads. The archived 1.2 files keep their original identifiers.
 
 - `/schemas/floor-plan-engine-input.schema.json`
 - `/schemas/floor-plan-engine-output.schema.json`
