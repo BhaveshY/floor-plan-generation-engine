@@ -9,17 +9,17 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
-$version = 'v0.3.0'
+$version = 'v0.4.0'
 $arch = $env:PROCESSOR_ARCHITEW6432
 if (!$arch) { $arch = $env:PROCESSOR_ARCHITECTURE }
 switch ($arch) {
     'AMD64' {
         $package = 'Plan-Studio-win-x64.zip'
-        $digest = '68c9862f10faa8cfdd8200cbc25701799a4226a119dba11c99189b9b06d77b1f'
+        $digest = 'd57e51c96e79301e3c630b65c077bdb89990a361e46c04fc529720324c033430'
     }
     'ARM64' {
         $package = 'Plan-Studio-win-arm64.zip'
-        $digest = '3522e208772c2dcf39d1e3816f74ceabb2d919897f18584f6c0e58bf3d0b1742'
+        $digest = 'ce25e75dad997e113ae8872423db9ac7ed3b9eb983343c2ecb83fa6a56fe92b7'
     }
     default { throw 'Use native Windows PowerShell on x64 or ARM64 Windows.' }
 }

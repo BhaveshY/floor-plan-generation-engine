@@ -3,20 +3,20 @@
 set -euo pipefail
 
 fail() { printf '%s\n' "$*" >&2; exit 1; }
-version=v0.3.0
+version=v0.4.0
 case "$(uname -s)-$(uname -m)" in
   Darwin-arm64)
     package=Plan-Studio-osx-arm64.zip
-    digest=c8ce99294206492649e666d6f0a70a2a96f0def7b2be9b089fd0316a952c57cb ;;
+    digest=40feb81f1fe88108d2b553bc408c8c5d6b9c4634fa0c5618717131e3970f4b70 ;;
   Darwin-x86_64)
     package=Plan-Studio-osx-x64.tar.gz
-    digest=2b07f1ddac9f55653ba5d8b6b18c9de64f97c7860d628830d91d82bb1b2c6dc4 ;;
+    digest=d06212d6fb00c796c90711365c11d1b70f28773732e47c9c1eca1e48640c5b31 ;;
   Linux-x86_64)
     package=Plan-Studio-linux-x64.tar.gz
-    digest=622a3fee51dc926b2a9bbc6daecc43116fc6d79a876c29b35b71a034791ecb19 ;;
+    digest=6d70d7cf7e6404b25478afee38e15cc842186f7d4c816bc0d9835639567182c5 ;;
   Linux-aarch64|Linux-arm64)
     package=Plan-Studio-linux-arm64.tar.gz
-    digest=4f69a3b14a772fe5c143169a25f6c69efcb4c4b2fd4bad604c61b7bca97e590a ;;
+    digest=a98471904eac48bc658de727d47c3f9924f8506fed80600ec71df81fcb9ee5eb ;;
   *) fail "Use PowerShell on Windows or Bash on a supported Mac or Linux machine. See INSTALL.md." ;;
 esac
 

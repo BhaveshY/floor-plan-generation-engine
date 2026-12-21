@@ -29,9 +29,16 @@ try {
     if ($LASTEXITCODE -ne 2 -or $blocked.diagnostics[0].code -ne 'move.access' -or (Test-Path 'Blocked')) {
         throw 'A bedroom edit must not reroute the living room through the kitchen'
     }
-    $paired = Invoke-Design 'Paired' ($move + @('--move','unit-02-foyer-1.east=0.30','--keep','cores','--keep','unit-01','--keep','unit-03'))
+    $lock = @('--keep','cores','--keep','unit-01','--keep','unit-03','--keep','facade')
+    $paired = Invoke-Design 'Paired' ($move + @('--move','unit-02-foyer-1.east=0.30') + $lock)
     $again = Invoke-Design 'Reopened' @('--input','Paired\design.plan.json')
     $model = Get-Content -LiteralPath 'Reopened\plan.model.json' -Raw -Encoding UTF8 | ConvertFrom-Json
+    $before = Get-Content -LiteralPath 'Landing\plan.model.json' -Raw -Encoding UTF8 | ConvertFrom-Json
+    $windows = @($before.openings | Where-Object { $_.kind -eq 'window' })
+    $afterWindows = @($model.openings | Where-Object { $_.kind -eq 'window' })
+    if ($windows.Count -ne 8 -or ($windows | ConvertTo-Json -Depth 6) -ne ($afterWindows | ConvertTo-Json -Depth 6)) {
+        throw 'A bedroom edit changed the exterior windows'
+    }
     $passage = $model.openings | Where-Object { $_.id -eq 'door-unit-02-living-1' }
     if (($passage.connectsSpaces -join ',') -ne 'unit-02-foyer-1,unit-02-living-1' -or [Math]::Abs($passage.width - .91) -gt .00001) {
         throw 'Original foyer passage changed'

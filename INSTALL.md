@@ -8,7 +8,7 @@ Ask **local Codex** in any writable project.
 
 Run the matching block on the user's machine, in their working directory. Use **native PowerShell** for a Windows installation. WSL installs into its own Linux profile. A cloud or temporary sandbox cannot install a skill on a different computer.
 
-The installer fetches the matching [v0.3.0 release](https://github.com/BhaveshY/plan-studio-by-eba/releases/tag/v0.3.0), verifies SHA-256, generates a checked three-home example and installs the runtime and skill together. It needs permission to download from GitHub and write to the user's skill directory. Keep normal OS and Codex approval settings. No admin access, Git checkout, .NET SDK, API key, server or CAD application is needed.
+The installer fetches the matching [v0.4.0 release](https://github.com/BhaveshY/plan-studio-by-eba/releases/tag/v0.4.0), verifies SHA-256, generates a checked three-home example and installs the runtime and skill together. It needs permission to download from GitHub and write to the user's skill directory. Keep normal OS and Codex approval settings. No admin access, Git checkout, .NET SDK, API key, server or CAD application is needed.
 
 ### Windows x64 and ARM64
 
@@ -21,7 +21,7 @@ $setup = Join-Path ([IO.Path]::GetTempPath()) "plan-studio-$id.ps1"
 $url = 'https://raw.githubusercontent.com/BhaveshY/plan-studio-by-eba/main/.agents/skills/plan-studio/install.ps1'
 try {
     Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $setup
-    if ((Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash -ne 'ee634caa816ba3475e27e6b6de5c9d106e8d55f16df0d0052d07827537081fa8') {
+    if ((Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash -ne '47b106f1e8d6d76c48ccc1d1121200cfd519f29c91296c6e79169f3e292cb756') {
         throw 'Installer changed. Refresh INSTALL.md and verify the source before retrying.'
     }
     & $setup -ExampleDirectory "Plan Studio sample $id"
@@ -39,8 +39,8 @@ When portable applications are allowed, install the same user skill with normal 
 
 | Architecture | Portable release | SHA-256 |
 | --- | --- | --- |
-| AMD64 | [Windows x64](https://github.com/BhaveshY/plan-studio-by-eba/releases/download/v0.3.0/Plan-Studio-win-x64.zip) | `68c9862f10faa8cfdd8200cbc25701799a4226a119dba11c99189b9b06d77b1f` |
-| ARM64 | [Windows ARM64](https://github.com/BhaveshY/plan-studio-by-eba/releases/download/v0.3.0/Plan-Studio-win-arm64.zip) | `3522e208772c2dcf39d1e3816f74ceabb2d919897f18584f6c0e58bf3d0b1742` |
+| AMD64 | [Windows x64](https://github.com/BhaveshY/plan-studio-by-eba/releases/download/v0.4.0/Plan-Studio-win-x64.zip) | `d57e51c96e79301e3c630b65c077bdb89990a361e46c04fc529720324c033430` |
+| ARM64 | [Windows ARM64](https://github.com/BhaveshY/plan-studio-by-eba/releases/download/v0.4.0/Plan-Studio-win-arm64.zip) | `ce25e75dad997e113ae8872423db9ac7ed3b9eb983343c2ecb83fa6a56fe92b7` |
 
 3. Extract the archive in staging. Create a fresh `ready` folder. Move `Plan Studio\.agents\skills\plan-studio` to `ready\engine`, then move its `SKILL.md`, `agents` and `assets` up to `ready`. Leave `cli`, `runtime` and the original `plan.cmd` together in `engine`.
 4. Move `studio`, `licenses`, `THIRD-PARTY-NOTICES.md`, `Plan handoff.md` and `Start Studio.cmd` from `Plan Studio` into `ready\engine`. In that copy of `Start Studio.cmd`, replace `.agents\skills\plan-studio\runtime` with `runtime`. Save the verified ZIP digest alone as ASCII in `ready\engine\package.sha256`.
@@ -67,7 +67,7 @@ Use Bash with curl, tar and a SHA-256 utility. Apple silicon also uses unzip. Li
   curl -fsSL --proto '=https' --proto-redir '=https' "$url" -o "$temp/install.sh"
   checksum=(shasum -a 256)
   if command -v sha256sum >/dev/null; then checksum=(sha256sum); fi
-  (cd "$temp" && printf '%s  install.sh\n' 583ff0660dbc9ad13ed4f867fce3ef90bf79526afc7c38af8b5c3bde971d70ac | "${checksum[@]}" -c -)
+  (cd "$temp" && printf '%s  install.sh\n' 78aab3133a428f26f3c544bc2879b2a79b8bea56a001164c30313720327a811b | "${checksum[@]}" -c -)
   bash "$temp/install.sh" --example "Plan Studio sample $(date +%Y%m%d-%H%M%S)-$$"
 )
 ```
@@ -80,7 +80,7 @@ Use Bash with curl, tar and a SHA-256 utility. Apple silicon also uses unzip. Li
 
 ## Upgrade an installed release
 
-When the user requests an update, check the installed launcher's `--ai-manifest` and the receipt in `engine/package.sha256`. Keep the skill name `plan-studio` and the same user profile. This release adds the EBA name to the display and preserves the existing project format.
+When the user requests an update, check the installed launcher's `--ai-manifest` and the receipt in `engine/package.sha256`. Keep the skill name `plan-studio` and the same user profile. Older drawings reopen with their original geometry. Revisions that store exterior windows need Plan Studio by EBA 0.4.0 or later.
 
 1. For a known packaged install, stage the new release in a fresh directory outside any active skill path. You can point `CODEX_HOME` at a temporary directory for the installer process only. On a restricted Windows machine use the portable procedure above through step 6.
 2. Run the staged launcher on a copy of a saved project with a fresh `--bundle` destination. Verify the drawing, project and exports. Leave the user's drawings where they are.
