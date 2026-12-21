@@ -15,6 +15,7 @@ namespace FloorPlanGeneration.Tests
     public sealed class ContractSchemaTests
     {
         [Theory]
+        [InlineData("apartment-120-input.json")]
         [InlineData("rectangular-core-input.json")]
         [InlineData("l-shaped-core-input.json")]
         [InlineData("moderately-irregular-core-input.json")]
@@ -30,11 +31,13 @@ namespace FloorPlanGeneration.Tests
             Assert.True(errors.Count == 0, string.Join(Environment.NewLine, errors));
         }
 
-        [Fact]
-        public void GeneratedOutputValidatesAgainstPublishedOutputSchema()
+        [Theory]
+        [InlineData("apartment-120-input.json")]
+        [InlineData("rectangular-core-input.json")]
+        public void GeneratedOutputValidatesAgainstPublishedOutputSchema(string sample)
         {
             EngineInput input = JsonSerializer.Deserialize<EngineInput>(
-                File.ReadAllText(SamplePath("rectangular-core-input.json")),
+                File.ReadAllText(SamplePath(sample)),
                 JsonOptions());
             input.GenerationSettings.VariantCount = 2;
 
@@ -59,7 +62,7 @@ namespace FloorPlanGeneration.Tests
             {
                 schemaVersion = "studio-edited-plan-1.0",
                 projectId = input.Project.Id,
-                baseEngineSchemaVersion = "1.2",
+                baseEngineSchemaVersion = "1.3",
                 variant,
                 trust = new
                 {
@@ -136,6 +139,19 @@ namespace FloorPlanGeneration.Tests
         }
 
         [Fact]
+        public void ModelSchemaDescribesRealCliDrawingData()
+        {
+            StringWriter cli = new StringWriter();
+            StringWriter drawing = new StringWriter();
+            Assert.Equal(0, CliApplication.Run(new[] { "--print-model-schema" }, new ThrowingTextReader(), cli, TextWriter.Null));
+            Assert.Equal(0, CliApplication.Run(new[] { "--sample", "apartment-120", "--export", "model" }, TextReader.Null, drawing, TextWriter.Null));
+            using JsonDocument schema = JsonDocument.Parse(cli.ToString());
+            using JsonDocument instance = JsonDocument.Parse(drawing.ToString());
+            List<string> errors = SchemaAssertions.Validate(schema.RootElement, instance.RootElement);
+            Assert.True(errors.Count == 0, string.Join(Environment.NewLine, errors));
+        }
+
+        [Fact]
         public void CliPrintInputSchema_WritesPublishedSchemaWithoutReadingInput()
         {
             StringWriter stdout = new StringWriter(CultureInfo.InvariantCulture);
@@ -149,7 +165,7 @@ namespace FloorPlanGeneration.Tests
             Assert.Equal(0, exitCode);
             using JsonDocument printed = JsonDocument.Parse(stdout.ToString());
             Assert.Equal(
-                "https://bhaveshy.github.io/floor-plan-generation-engine/schemas/1.2/floor-plan-engine-input.schema.json",
+                "https://bhaveshy.github.io/floor-plan-generation-engine/schemas/1.3/floor-plan-engine-input.schema.json",
                 printed.RootElement.GetProperty("$id").GetString());
         }
 
@@ -167,7 +183,7 @@ namespace FloorPlanGeneration.Tests
             Assert.Equal(0, exitCode);
             using JsonDocument printed = JsonDocument.Parse(stdout.ToString());
             Assert.Equal(
-                "https://bhaveshy.github.io/floor-plan-generation-engine/schemas/1.2/floor-plan-engine-output.schema.json",
+                "https://bhaveshy.github.io/floor-plan-generation-engine/schemas/1.3/floor-plan-engine-output.schema.json",
                 printed.RootElement.GetProperty("$id").GetString());
         }
 

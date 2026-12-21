@@ -4,15 +4,21 @@ Published JSON Schema artifacts:
 
 - `floor-plan-engine-input.schema.json`: accepted `EngineInput` contract.
 - `floor-plan-engine-output.schema.json`: emitted `EngineOutput` contract, including each variant's simple topology graph and portable hypergraph (`DataNode` tree, nodes, hyperedges, incidence, and matrices).
+- `building-model.schema.json` describes `--export model`. Its independent `schemaVersion` is `1.0`.
+- `studio-edited-plan.schema.json` describes the manual geometry report and its validation state. Use Save in the studio to get a reopenable project.
 
-The current contract version is `1.2`. The stable file names above point at the current supported contract; each schema also carries a versioned `$id` under `/schemas/1.2/`, and engine output reports the same version in `metadata.schemaVersion`.
+The current contract version is `1.3`. The stable file names above point at the current supported contract; each schema also carries a versioned `$id` under `/schemas/1.3/`, and engine output reports the same version in `metadata.schemaVersion`.
 
 The `Publish Schemas` GitHub Actions workflow publishes both stable and versioned paths to GitHub Pages:
 
 - `/schemas/floor-plan-engine-input.schema.json`
 - `/schemas/floor-plan-engine-output.schema.json`
-- `/schemas/1.2/floor-plan-engine-input.schema.json`
-- `/schemas/1.2/floor-plan-engine-output.schema.json`
+- `/schemas/1.3/floor-plan-engine-input.schema.json`
+- `/schemas/1.3/floor-plan-engine-output.schema.json`
+- `/schemas/building-model.schema.json` and `/schemas/1.3/building-model.schema.json`
+- `/schemas/studio-edited-plan.schema.json` and `/schemas/1.3/studio-edited-plan.schema.json`
+
+The previous contract remains available under `schemas/1.2/`. Keep its snapshots unchanged when adding schemas.
 
 If this is the first Pages deployment for the repository, configure Pages to use GitHub Actions as the source, then run the workflow once.
 
@@ -23,6 +29,7 @@ Print the current schemas without reading engine input:
 ```sh
 dotnet run --project FloorPlanGeneration.Cli -- --print-input-schema
 dotnet run --project FloorPlanGeneration.Cli -- --print-output-schema
+dotnet run --project FloorPlanGeneration.Cli -- --print-model-schema
 ```
 
 Write a schema artifact to a file:

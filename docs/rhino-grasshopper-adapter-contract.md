@@ -25,7 +25,7 @@ Adapter components should read JSON matching `schemas/floor-plan-engine-output.s
 
 Required adapter-facing fields:
 
-- `metadata.schemaVersion`: currently `1.2`.
+- `metadata.schemaVersion`: currently `1.3`.
 - `metadata.layers`: canonical layer map for input and generated geometry.
 - `variantId` and `externalId`: stable variant identifiers.
 - `externalId` on units, rooms, corridors, walls, doors, labels, topology nodes, and topology edges.

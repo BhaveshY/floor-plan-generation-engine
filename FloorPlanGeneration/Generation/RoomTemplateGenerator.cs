@@ -46,7 +46,17 @@ namespace FloorPlanGeneration.Generation
             Polygon2 unitPolygon = ToPolygon(unit.Polygon);
             Bounds2 bounds = unitPolygon.Bounds();
             bool mirror = style.MirrorUnit(unitIndex);
-            if (corridor.Orientation == CorridorOrientation.Horizontal)
+            int beds = Bedrooms(NormalizeUnitType(unit.Type));
+            if (beds >= 3)
+            {
+                if (!PopulateFamily(unit, corridor, bounds, mirror, beds))
+                {
+                    diagnostics?.Add(Diagnostic.Error("generation.family_bay",
+                        "Leave space for an entrance, two bathrooms, an internal hall and a window for each bedroom.", unit.Id));
+                    return;
+                }
+            }
+            else if (corridor.Orientation == CorridorOrientation.Horizontal)
             {
                 PopulateHorizontalUnit(unit, corridor, target, bounds, style, mirror);
             }
@@ -74,20 +84,22 @@ namespace FloorPlanGeneration.Generation
             HashSet<string> connected = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { entryRoom.Id };
             List<RoomLayout> pending = unit.Rooms
                 .Where(room => !connected.Contains(room.Id))
-                .OrderBy(room => room.Id, StringComparer.OrdinalIgnoreCase)
+                // In a family bay the kitchen joins the day room, so connect
+                // the hall to living before looking for a kitchen neighbour.
+                .OrderBy(room => entryRoom.RoomType == "foyer" && room.RoomType == "kitchen")
+                .ThenBy(room => room.Id, StringComparer.OrdinalIgnoreCase)
                 .ToList();
             int doorIndex = 0;
-            int safety = 0;
             double minimumSpan = Math.Max(_input.Source.Rules.DoorWidth, 0.7) + 0.3;
 
-            while (pending.Count > 0 && safety++ < unit.Rooms.Count * unit.Rooms.Count)
+            while (pending.Count > 0)
             {
                 bool progressed = false;
                 for (int i = 0; i < pending.Count; i++)
                 {
                     RoomLayout room = pending[i];
                     RoomLayout host = unit.Rooms
-                        .Where(candidate => connected.Contains(candidate.Id))
+                        .Where(candidate => connected.Contains(candidate.Id) && !PrivateRoom(candidate))
                         .OrderBy(candidate => RoomConnectionPriority(candidate.RoomType))
                         .ThenBy(candidate => candidate.Id, StringComparer.OrdinalIgnoreCase)
                         .FirstOrDefault(candidate => TrySharedBoundary(room, candidate, out SharedBoundary shared) && shared.Length >= minimumSpan);
@@ -96,7 +108,10 @@ namespace FloorPlanGeneration.Generation
                         continue;
                     }
 
-                    Point2 location = boundary.DoorLocation(_input.Source.Rules.DoorWidth);
+                    bool passage = host.RoomType == "foyer" && room.RoomType == "hall" ||
+                        entryRoom.RoomType == "foyer" && host.RoomType == "living" && room.RoomType == "kitchen";
+                    double width = passage ? Math.Min(boundary.Length - 0.4, 3.2) : _input.Source.Rules.DoorWidth;
+                    Point2 location = boundary.DoorLocation(width);
                     WallLayout wall = FindHostWall(walls, boundary, location);
                     if (wall == null)
                     {
@@ -108,7 +123,8 @@ namespace FloorPlanGeneration.Generation
                     {
                         Id = "door-" + unit.Id + "-room-" + doorIndex.ToString("00", CultureInfo.InvariantCulture),
                         Location = location,
-                        Width = _input.Source.Rules.DoorWidth,
+                        Width = width,
+                        Kind = passage ? "passage" : null,
                         HostWall = wall.Id,
                         ConnectsSpaces = new List<string> { host.Id, room.Id }
                     });
@@ -172,7 +188,7 @@ namespace FloorPlanGeneration.Generation
             Bounds2 unitBounds = ToPolygon(unit.Polygon).Bounds();
             double minimumSpan = Math.Max(_input.Source.Rules.DoorWidth, 0.7) + 0.3;
             return unit.Rooms
-                .Where(room => RoomTouchesEntry(room, unitBounds, corridor, minimumSpan))
+                .Where(room => !PrivateRoom(room) && RoomTouchesEntry(room, unitBounds, corridor, minimumSpan))
                 .OrderBy(room => EntryRoomPriority(room.RoomType))
                 .ThenBy(room => room.Id, StringComparer.OrdinalIgnoreCase)
                 .FirstOrDefault();
@@ -197,14 +213,14 @@ namespace FloorPlanGeneration.Generation
             return touchesEntry && roomBounds.Height >= minimumSpan;
         }
 
+        internal static bool PrivateRoom(RoomLayout room) => room.RoomType == "bedroom" || room.RoomType == "bathroom";
+
         private static int EntryRoomPriority(string roomType)
         {
             string type = (roomType ?? string.Empty).ToLowerInvariant();
             if (type.Contains("foyer")) return 0;
             if (type.Contains("kitchen")) return 1;
             if (type.Contains("living")) return 2;
-            if (type.Contains("bed")) return 3;
-            if (type.Contains("bath") || type.Contains("wc")) return 5;
             return 4;
         }
 
@@ -214,7 +230,6 @@ namespace FloorPlanGeneration.Generation
             if (type.Contains("foyer")) return 0;
             if (type.Contains("living")) return 1;
             if (type.Contains("kitchen")) return 2;
-            if (type.Contains("bed")) return 3;
             return 4;
         }
 
@@ -446,7 +461,8 @@ namespace FloorPlanGeneration.Generation
             string type = NormalizeUnitType(unit.Type);
             if (type == "studio")
             {
-                double bathWidth = Clamp(width * style.StudioBathFraction, _input.Source.Rules.MinRoomWidth, Math.Min(3.4, width * 0.55));
+                double bathWidth = WetSplit(width, wetDepth,
+                    Clamp(width * style.StudioBathFraction, _input.Source.Rules.MinRoomWidth, Math.Min(3.4, width * 0.55)));
                 AddRoomX(unit, "bathroom", b, mirror, b.MinX, wetMinY, b.MinX + bathWidth, wetMaxY, false);
                 AddRoomX(unit, "kitchen", b, mirror, b.MinX + bathWidth, wetMinY, b.MaxX, wetMaxY, false);
                 AddRoomX(unit, "living_sleeping", b, mirror, b.MinX, facadeMinY, b.MaxX, facadeMaxY, true);
@@ -469,18 +485,16 @@ namespace FloorPlanGeneration.Generation
                     new[] { bedWidth, bedWidth, b.MaxX - livingStart },
                     _input.Source.Rules.MinRoomWidth, facadeMaxY - facadeMinY);
                 double bed1End = b.MinX + fb[0];
-                // Off-path reuses the historic single-expression boundary so opted-out
-                // plans stay bit-for-bit identical (fb[0]+fb[1] reassociates the same
-                // doubles and drifts ~1 ULP, which the byte-identity contract forbids).
-                bool twoBedFacadeAdjusted = _input.Source.Rules.ApplyFurnitureMinimums || _input.Source.Rules.UsePortfolioPriors;
-                double bed2End = twoBedFacadeAdjusted ? bed1End + fb[1] : livingStart;
+                // Place living between the bedrooms. Either bedroom can then
+                // open to living even when the bathroom fills its other edge.
+                double bed2Start = b.MaxX - fb[1];
 
-                double wetSplit = Math.Min(3.2, width * style.WetSplitFraction);
+                double wetSplit = WetSplit(width, wetDepth, Math.Min(3.2, width * style.WetSplitFraction));
                 AddRoomX(unit, "bathroom", b, mirror, b.MinX, wetMinY, b.MinX + wetSplit, wetMaxY, false);
                 AddRoomX(unit, "kitchen", b, mirror, b.MinX + wetSplit, wetMinY, b.MaxX, wetMaxY, false);
                 AddRoomX(unit, "bedroom", b, mirror, b.MinX, facadeMinY, bed1End, facadeMaxY, true);
-                AddRoomX(unit, "bedroom", b, mirror, bed1End, facadeMinY, bed2End, facadeMaxY, true);
-                AddRoomX(unit, "living", b, mirror, bed2End, facadeMinY, b.MaxX, facadeMaxY, true);
+                AddRoomX(unit, "bedroom", b, mirror, bed2Start, facadeMinY, b.MaxX, facadeMaxY, true);
+                AddRoomX(unit, "living", b, mirror, bed1End, facadeMinY, bed2Start, facadeMaxY, true);
                 return;
             }
 
@@ -495,7 +509,7 @@ namespace FloorPlanGeneration.Generation
                 _input.Source.Rules.MinRoomWidth, facadeMaxY - facadeMinY);
             double oneBedEnd = b.MinX + oneBedFb[0];
 
-            double oneBedWetSplit = Math.Min(3.2, width * (style.WetSplitFraction + 0.06));
+            double oneBedWetSplit = WetSplit(width, wetDepth, Math.Min(3.2, width * (style.WetSplitFraction + 0.06)));
             AddRoomX(unit, "bathroom", b, mirror, b.MinX, wetMinY, b.MinX + oneBedWetSplit, wetMaxY, false);
             AddRoomX(unit, "kitchen", b, mirror, b.MinX + oneBedWetSplit, wetMinY, b.MaxX, wetMaxY, false);
             AddRoomX(unit, "bedroom", b, mirror, b.MinX, facadeMinY, oneBedEnd, facadeMaxY, true);
@@ -516,7 +530,8 @@ namespace FloorPlanGeneration.Generation
             string type = NormalizeUnitType(unit.Type);
             if (type == "studio")
             {
-                double bathDepth = Clamp(depth * style.StudioBathFraction, _input.Source.Rules.MinRoomDepth, Math.Min(3.4, depth * 0.55));
+                double bathDepth = WetSplit(depth, wetDepth,
+                    Clamp(depth * style.StudioBathFraction, _input.Source.Rules.MinRoomDepth, Math.Min(3.4, depth * 0.55)));
                 AddRoomY(unit, "bathroom", b, mirror, wetMinX, b.MinY, wetMaxX, b.MinY + bathDepth, false);
                 AddRoomY(unit, "kitchen", b, mirror, wetMinX, b.MinY + bathDepth, wetMaxX, b.MaxY, false);
                 AddRoomY(unit, "living_sleeping", b, mirror, facadeMinX, b.MinY, facadeMaxX, b.MaxY, true);
@@ -539,17 +554,14 @@ namespace FloorPlanGeneration.Generation
                     new[] { bedDepth, bedDepth, b.MaxY - livingStart },
                     _input.Source.Rules.MinRoomDepth, facadeMaxX - facadeMinX);
                 double bed1End = b.MinY + fb[0];
-                // Off-path reuses the historic single-expression boundary so opted-out
-                // plans stay bit-for-bit identical (see PopulateHorizontalUnit).
-                bool twoBedFacadeAdjusted = _input.Source.Rules.ApplyFurnitureMinimums || _input.Source.Rules.UsePortfolioPriors;
-                double bed2End = twoBedFacadeAdjusted ? bed1End + fb[1] : livingStart;
+                double bed2Start = b.MaxY - fb[1];
 
-                double wetSplit = Math.Min(3.2, depth * style.WetSplitFraction);
+                double wetSplit = WetSplit(depth, wetDepth, Math.Min(3.2, depth * style.WetSplitFraction));
                 AddRoomY(unit, "bathroom", b, mirror, wetMinX, b.MinY, wetMaxX, b.MinY + wetSplit, false);
                 AddRoomY(unit, "kitchen", b, mirror, wetMinX, b.MinY + wetSplit, wetMaxX, b.MaxY, false);
                 AddRoomY(unit, "bedroom", b, mirror, facadeMinX, b.MinY, facadeMaxX, bed1End, true);
-                AddRoomY(unit, "bedroom", b, mirror, facadeMinX, bed1End, facadeMaxX, bed2End, true);
-                AddRoomY(unit, "living", b, mirror, facadeMinX, bed2End, facadeMaxX, b.MaxY, true);
+                AddRoomY(unit, "bedroom", b, mirror, facadeMinX, bed2Start, facadeMaxX, b.MaxY, true);
+                AddRoomY(unit, "living", b, mirror, facadeMinX, bed1End, facadeMaxX, bed2Start, true);
                 return;
             }
 
@@ -564,7 +576,7 @@ namespace FloorPlanGeneration.Generation
                 _input.Source.Rules.MinRoomDepth, facadeMaxX - facadeMinX);
             double oneBedEnd = b.MinY + oneBedFb[0];
 
-            double oneBedWetSplit = Math.Min(3.2, depth * (style.WetSplitFraction + 0.06));
+            double oneBedWetSplit = WetSplit(depth, wetDepth, Math.Min(3.2, depth * (style.WetSplitFraction + 0.06)));
             AddRoomY(unit, "bathroom", b, mirror, wetMinX, b.MinY, wetMaxX, b.MinY + oneBedWetSplit, false);
             AddRoomY(unit, "kitchen", b, mirror, wetMinX, b.MinY + oneBedWetSplit, wetMaxX, b.MaxY, false);
             AddRoomY(unit, "bedroom", b, mirror, facadeMinX, b.MinY, facadeMaxX, oneBedEnd, true);
@@ -636,7 +648,8 @@ namespace FloorPlanGeneration.Generation
         {
             bool furniture = _input.Source.Rules.ApplyFurnitureMinimums;
             bool priors = _input.Source.Rules.UsePortfolioPriors;
-            if (!furniture && !priors)
+            bool strict = _input.Source.GenerationSettings.Strictness == "strict";
+            if (!furniture && !priors && !strict)
             {
                 return widths;
             }
@@ -653,13 +666,14 @@ namespace FloorPlanGeneration.Generation
             {
                 double furnitureMin = furniture && _furnitureMinWidth.TryGetValue(types[i], out double m) ? m : 0.0;
                 mins[i] = Math.Max(structuralMin, furnitureMin);
+                if (strict) mins[i] = Math.Max(mins[i], RequiredWidth(types[i], crossSpan));
                 double aspect = furniture && _furnitureMaxAspect.TryGetValue(types[i], out double a) ? a : 0.0;
                 // Cap never drops below the floor: the firmer minimum wins over the
                 // softer aspect preference, keeping the [min, max] box non-empty.
                 maxs[i] = aspect > 0.0 && crossSpan > 0.0 ? Math.Max(mins[i], aspect * crossSpan) : 0.0;
             }
 
-            double[] result = furniture ? RoomProportions.ConstrainToBounds(widths, mins, maxs) : widths;
+            double[] result = furniture || strict ? RoomProportions.ConstrainToBounds(widths, mins, maxs) : widths;
             if (priors)
             {
                 double[] shares = FacadeShareWeights(unitType, types);
@@ -735,8 +749,96 @@ namespace FloorPlanGeneration.Generation
             unit.Rooms.Add(room);
         }
 
+        private double RequiredWidth(string kind, double depth)
+        {
+            RoomTypeRule rule = _input.Source.Program.RoomTypes.FirstOrDefault(r => r.Type == kind);
+            double min = rule?.MinWidth > 0 ? rule.MinWidth : _input.Source.Rules.MinRoomWidth;
+            if (depth < (rule?.MinDepth > 0 ? rule.MinDepth : _input.Source.Rules.MinRoomDepth))
+                min = Math.Max(min, rule?.MinDepth > 0 ? rule.MinDepth : _input.Source.Rules.MinRoomDepth);
+            return Math.Max(min, (rule?.MinArea ?? 0) / Math.Max(0.01, depth));
+        }
+
+        private double WetSplit(double span, double depth, double desired) =>
+            _input.Source.GenerationSettings.Strictness == "strict"
+                ? Clamp(desired, RequiredWidth("bathroom", depth), span - RequiredWidth("kitchen", depth)) : desired;
+
+        public double MinimumBayWidth(string type, double depth)
+        {
+            int beds = Bedrooms(type);
+            if (beds >= 3)
+            {
+                (double wetDepth, double hall, double night, double day) = FamilyBands(beds, depth);
+                return night + day;
+            }
+            double wet = WetDepth(depth, 0.35);
+            double service = RequiredWidth("bathroom", wet) + RequiredWidth("kitchen", wet);
+            return Math.Max(service, RequiredWidth("living", depth - wet) + Math.Max(0, beds) * RequiredWidth("bedroom", depth - wet));
+        }
+
+        internal static int Bedrooms(string type)
+        {
+            switch (type)
+            {
+                case "studio": return 0;
+                case "one_bed": return 1;
+                case "two_bed": return 2;
+                case "three_bed": return 3;
+                case "four_bed": return 4;
+                default: return -1;
+            }
+        }
+
+        // In a wide bay, keep the bedrooms on the façade and give each its own
+        // entrance from a hall. The living room extends past the end of that
+        // hall to the kitchen. The allocator and the drawing use the same fit.
+        private (double Wet, double Hall, double Night, double Day) FamilyBands(int beds, double depth)
+        {
+            double wet = WetDepth(depth, .35);
+            RoomTypeRule hallRule = _input.Source.Program.RoomTypes.FirstOrDefault(r => r.Type == "hall");
+            double hall = Math.Max(Math.Max(1.35, _input.Source.Rules.DoorWidth + .4),
+                hallRule?.MinWidth > 0 ? hallRule.MinWidth : _input.Source.Rules.MinRoomWidth);
+            double night = Math.Max(2 * RequiredWidth("bathroom", wet) + RequiredWidth("foyer", wet),
+                beds * RequiredWidth("bedroom", depth - wet - hall));
+            double day = Math.Max(RequiredWidth("living", depth - wet), RequiredWidth("kitchen", wet));
+            return (wet, hall, Math.Max(night, RequiredWidth("hall", hall)), day);
+        }
+
+        private bool PopulateFamily(UnitLayout unit, CorridorStrategy corridor, Bounds2 b, bool mirror, int beds)
+        {
+            bool horizontal = corridor.Orientation == CorridorOrientation.Horizontal;
+            bool reverse = horizontal ? b.MaxY <= corridor.MinY + _tolerance : b.MaxX <= corridor.MinX + _tolerance;
+            double width = horizontal ? b.Width : b.Height;
+            double depth = horizontal ? b.Height : b.Width;
+            (double wet, double hall, double night, double day) = FamilyBands(beds, depth);
+            if (width + 1e-6 < night + day || depth <= wet + hall) return false;
+            double bedrooms = night + (width - night - day) * .35;
+            double entryMin = RequiredWidth("foyer", wet);
+            double bath = Clamp(2.25, RequiredWidth("bathroom", wet), (bedrooms - entryMin) / 2);
+            double entry = Clamp(2.5, entryMin, bedrooms - 2 * bath);
+
+            // u follows the façade, v starts at the shared corridor.
+            void Place(string kind, double u0, double v0, double u1, double v1, bool daylight = false)
+            {
+                if (mirror) (u0, u1) = (width - u1, width - u0);
+                if (reverse) (v0, v1) = (depth - v1, depth - v0);
+                if (horizontal) AddRoom(unit, kind, b, b.MinX + u0, b.MinY + v0, b.MinX + u1, b.MinY + v1, daylight);
+                else AddRoom(unit, kind, b, b.MinX + v0, b.MinY + u0, b.MinX + v1, b.MinY + u1, daylight);
+            }
+
+            Place("bathroom", 0, 0, bath, wet);
+            Place("foyer", bath, 0, bath + entry, wet);
+            Place("bathroom", bath + entry, 0, 2 * bath + entry, wet);
+            Place("kitchen", 2 * bath + entry, 0, width, wet);
+            Place("hall", 0, wet, bedrooms, wet + hall);
+            for (int i = 0; i < beds; i++)
+                Place("bedroom", bedrooms * i / beds, wet + hall, bedrooms * (i + 1) / beds, depth, true);
+            Place("living", bedrooms, wet, width, depth, true);
+            return true;
+        }
+
         private double WetDepth(double totalDepth, double fraction)
         {
+            if (_input.Source.GenerationSettings.Strictness == "strict") fraction = 0.35;
             double minDepth = Math.Max(2.2, _input.Source.Rules.MinRoomDepth);
             double wetDepth = Math.Min(3.2, Math.Max(minDepth, totalDepth * fraction));
             if (totalDepth - wetDepth < _input.Source.Rules.MinRoomDepth)
@@ -773,6 +875,12 @@ namespace FloorPlanGeneration.Generation
         // two_bed -> one_bed bug.
         private static bool TryNormalizeUnitType(string type, out string normalized)
         {
+            if (Bedrooms(type) >= 0)
+            {
+                normalized = type;
+                return true;
+            }
+
             if (string.Equals(type, "two_bed", StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(type, "2-bed", StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(type, "2_bed", StringComparison.OrdinalIgnoreCase) ||

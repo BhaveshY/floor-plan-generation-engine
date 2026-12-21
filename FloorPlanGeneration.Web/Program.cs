@@ -2,11 +2,13 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Net;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Threading.Tasks;
 using FloorPlanGeneration;
 using FloorPlanGeneration.Schema;
+using FloorPlanGeneration.Exchange;
 using FloorPlanGeneration.Web;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -23,6 +25,7 @@ const int RequestReadBufferBytes = 16 * 1024;
 
 Dictionary<string, string> samples = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
 {
+    { "apartment-120", "apartment-120-input.json" },
     { "rectangular-core", "rectangular-core-input.json" },
     { "l-shaped-core", "l-shaped-core-input.json" },
     { "moderately-irregular-core", "moderately-irregular-core-input.json" },
@@ -60,6 +63,22 @@ app.Use(async (context, next) =>
         return System.Threading.Tasks.Task.CompletedTask;
     });
 
+    HttpRequest request = context.Request;
+    if (request.Path.StartsWithSegments("/api/prompt"))
+    {
+        IPAddress remote = context.Connection.RemoteIpAddress;
+        string host = request.Host.Host;
+        bool loopback = string.Equals(host, "localhost", StringComparison.OrdinalIgnoreCase) ||
+            IPAddress.TryParse(host.Trim('[', ']'), out IPAddress parsed) && IPAddress.IsLoopback(parsed);
+        string origin = request.Headers.Origin.ToString();
+        if (!loopback || remote != null && !IPAddress.IsLoopback(remote) ||
+            origin.Length > 0 && !string.Equals(origin, request.Scheme + "://" + request.Host, StringComparison.OrdinalIgnoreCase))
+        {
+            context.Response.StatusCode = StatusCodes.Status403Forbidden;
+            await context.Response.WriteAsJsonAsync(new { error = "local_only", message = "Use the brief reader from local Plan Studio." });
+            return;
+        }
+    }
     await next();
 });
 app.UseDefaultFiles();
@@ -85,13 +104,14 @@ app.MapGet("/api/health", async () =>
     bool schemasOk =
         await ReadArtifactOrNullAsync(Path.Combine("schemas", "floor-plan-engine-input.schema.json")) != null &&
         await ReadArtifactOrNullAsync(Path.Combine("schemas", "floor-plan-engine-output.schema.json")) != null &&
-        await ReadArtifactOrNullAsync(Path.Combine("schemas", "studio-edited-plan.schema.json")) != null;
+        await ReadArtifactOrNullAsync(Path.Combine("schemas", "studio-edited-plan.schema.json")) != null &&
+        await ReadArtifactOrNullAsync(Path.Combine("schemas", "building-model.schema.json")) != null;
 
     return Results.Json(new
     {
         ok = samplesOk && schemasOk,
         engine = "FloorPlanGeneration",
-        schemaVersion = "1.2",
+        schemaVersion = EngineMetadata.CurrentSchemaVersion,
         samples = samples.Keys.OrderBy(k => k, StringComparer.OrdinalIgnoreCase),
         artifacts = new
         {
@@ -129,7 +149,7 @@ app.MapGet("/api/manifest", () => Results.Json(new
         new
         {
             method = "GET",
-            path = "/api/schemas/input or /api/schemas/output",
+            path = "/api/schemas/input or /api/schemas/output or /api/schemas/model",
             result = "Packaged JSON Schema artifact."
         },
         new
@@ -142,6 +162,13 @@ app.MapGet("/api/manifest", () => Results.Json(new
         new
         {
             method = "POST",
+            path = "/api/export/{format}",
+            body = "{ input, variant }",
+            result = "Checked IFC2X3, DXF, model JSON or SVG attachment. Use ifc, dxf, model or svg."
+        },
+        new
+        {
+            method = "POST",
             path = "/api/validate-variant",
             body = "{ input, variant }",
             result = "Authoritative validation and refreshed metrics for generated or studio-edited geometry."
@@ -150,13 +177,13 @@ app.MapGet("/api/manifest", () => Results.Json(new
         {
             method = "GET",
             path = "/api/prompt/status",
-            result = "Whether a local Codex CLI is available for brief parsing."
+            result = "Sign-in status of Codex and Claude Code. The local reader needs neither."
         },
         new
         {
             method = "POST",
             path = "/api/prompt/parse",
-            body = "{ brief }",
+            body = "{ brief, provider }",
             result = "Sanitized brief intent parsed by the local AI CLI, or an error reason."
         }
     },
@@ -229,13 +256,17 @@ app.MapGet("/api/schemas/{kind}", async (string kind) =>
     {
         fileName = "floor-plan-engine-output.schema.json";
     }
+    else if (string.Equals(kind, "model", StringComparison.OrdinalIgnoreCase))
+    {
+        fileName = "building-model.schema.json";
+    }
     else if (string.Equals(kind, "studio-edit", StringComparison.OrdinalIgnoreCase))
     {
         fileName = "studio-edited-plan.schema.json";
     }
     else
     {
-        return Results.BadRequest(new { error = "invalid_schema_kind", message = "Use 'input', 'output', or 'studio-edit'." });
+        return Results.BadRequest(new { error = "invalid_schema_kind", message = "Use 'input', 'output', 'model' or 'studio-edit'." });
     }
 
     string json = await ReadArtifactOrNullAsync(Path.Combine("schemas", fileName));
@@ -250,7 +281,8 @@ app.MapGet("/api/schemas/{kind}", async (string kind) =>
 BriefIntentService briefIntentService = new BriefIntentService(
     message => app.Logger.LogWarning("{BriefCliDiagnostic}", message));
 
-app.MapGet("/api/prompt/status", () => Results.Json(briefIntentService.Status()));
+app.MapGet("/api/prompt/status", async (HttpRequest request) =>
+    Results.Json(await briefIntentService.StatusAsync(request.HttpContext.RequestAborted)));
 
 app.MapPost("/api/prompt/parse", async (HttpRequest httpRequest) =>
 {
@@ -288,7 +320,8 @@ app.MapPost("/api/prompt/parse", async (HttpRequest httpRequest) =>
 
     BriefParseOutcome outcome = await briefIntentService.ParseAsync(
         request.Brief,
-        httpRequest.HttpContext.RequestAborted);
+        httpRequest.HttpContext.RequestAborted,
+        request.Provider);
     return Results.Json(outcome);
 });
 
@@ -343,6 +376,11 @@ app.MapPost("/api/generate", async (HttpRequest httpRequest) =>
         output = request.ValidateOnly
             ? engine.Validate(input)
             : engine.Generate(input);
+        if (request.AllowDrawingOnly && output.Diagnostics.Any(d => d.Code == "generation.graph_budget"))
+        {
+            output = engine.GenerateForDrawing(input);
+            output.Diagnostics.Add(Diagnostic.Info("generation.drawing_only", "Large floor. Dense graph export is unavailable."));
+        }
     }
     catch (Exception ex)
     {
@@ -353,8 +391,15 @@ app.MapPost("/api/generate", async (HttpRequest httpRequest) =>
     return Results.Json(BuildResponse(output, request.ValidateOnly));
 });
 
-app.MapPost("/api/validate-variant", async (HttpRequest httpRequest) =>
+app.MapPost("/api/validate-variant", (HttpRequest request) => ReviewOrExport(request, null));
+app.MapPost("/api/export/{format}", (HttpRequest request, string format) => ReviewOrExport(request, format));
+
+async Task<IResult> ReviewOrExport(HttpRequest httpRequest, string format)
 {
+    if (format != null && !PlanExchange.Supports(format))
+    {
+        return Results.BadRequest(new { error = "invalid_format", message = "Choose ifc, dxf, model or svg." });
+    }
     string correlationId = httpRequest.HttpContext.TraceIdentifier;
     if (!IsJsonRequest(httpRequest))
     {
@@ -382,11 +427,29 @@ app.MapPost("/api/validate-variant", async (HttpRequest httpRequest) =>
         return InvalidRequestResult(correlationId);
     }
 
+    if (format != null)
+    {
+        try
+        {
+            ExchangeFile file = PlanExchange.Export(request.Input, request.Variant, format);
+            return Results.File(System.Text.Encoding.UTF8.GetBytes(file.Text), file.MediaType, "floor-plan." + file.Extension);
+        }
+        catch (ExchangeException ex)
+        {
+            return Results.UnprocessableEntity(new { error = "invalid_plan", message = ex.UserMessage });
+        }
+        catch (Exception ex)
+        {
+            app.Logger.LogError(ex, "Drawing export failed [{CorrelationId}]", correlationId);
+            return GenerationFailedResult(correlationId);
+        }
+    }
+
     FloorPlanEngine engine = new FloorPlanEngine();
     engine.OnUnexpectedException = ex => app.Logger.LogError(ex, "Variant validation failure [{CorrelationId}]", correlationId);
     EngineOutput output = engine.ValidateVariant(request.Input, request.Variant, false);
     return Results.Json(BuildResponse(output, true));
-});
+}
 
 // Unknown API paths return a JSON 404 instead of the HTML shell, so automation
 // gets a parseable error rather than a 200 full of markup.
@@ -635,7 +698,7 @@ static object BuildResponse(EngineOutput output, bool validateOnly)
         status = output.Status,
         mode = validateOnly ? "validate" : "generate",
         projectId = output.ProjectId,
-        schemaVersion = output.Metadata != null ? output.Metadata.SchemaVersion : "1.2",
+        schemaVersion = output.Metadata != null ? output.Metadata.SchemaVersion : EngineMetadata.CurrentSchemaVersion,
         variantCount = output.Variants != null ? output.Variants.Count : 0,
         validVariantCount = output.Variants != null
             ? output.Variants.Count(v => v.Validation != null && v.Validation.Passed)
@@ -716,6 +779,8 @@ static string SampleDescription(string sampleName)
 {
     switch (sampleName)
     {
+        case "apartment-120":
+            return "120 m² apartment with three bedrooms, two bathrooms and a south-facing living room.";
         case "rectangular-core":
             return "Simple rectangular floorplate with one core. Best for first runs.";
         case "l-shaped-core":
@@ -747,6 +812,7 @@ static void ConfigureJson(JsonSerializerOptions options)
 
 public sealed class GenerationRequest
 {
+    public bool AllowDrawingOnly { get; set; }
     public string SampleName { get; set; }
     public JsonElement? Input { get; set; }
     public int? Seed { get; set; }

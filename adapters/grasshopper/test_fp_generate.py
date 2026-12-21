@@ -83,6 +83,18 @@ def main():
 
     run("dwelling (heuristic)", expect_corridors=False,
         brief="a 2 bhk apartment", run=True, use_ai=False, base_url=base_url)
+    family = run("connected apartment", expect_corridors=False, run=True, base_url=base_url,
+                 brief="120 sqm apartment with three bedrooms, two bathrooms, open kitchen and south-facing living room")
+    check(family[2].count("Bedroom") == 3 and family[2].count("Bathroom") == 2, "requested program delivered")
+    check(abs(sum(family[3]) - 120) < 0.001, "nominal areas reconcile with the brief")
+    living = family[1][family[2].index("Living")]
+    check(min(p.Y for p in living.points) == 0, "living room faces south")
+    private = run("en suite and guest WC", expect_corridors=False, run=True, base_url=base_url,
+                  brief="3-bed apartment, 2.5 baths including one en suite, open kitchen, 120 sqm, living faces south, entry from west")
+    check(private[2].count("Bedroom") == 3 and private[2].count("Bathroom") == 2, "hyphenated beds and full bathroom total")
+    check(private[2].count("Guest Wc") == 1, "separate half bath")
+    large = run("four bedrooms", expect_corridors=False, brief="4 BHK, 2 bathrooms", run=True, use_ai=False, base_url=base_url)
+    check(large[5] == ["Four Bed"] and large[2].count("Bedroom") == 4, "four-bed unit type is preserved")
     run("building with dims (heuristic)", expect_corridors=True,
         brief="residential floor with studios 36 x 20", run=True, use_ai=False, base_url=base_url)
     run("building L-shaped (heuristic)", expect_corridors=True,

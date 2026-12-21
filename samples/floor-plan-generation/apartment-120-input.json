@@ -1,0 +1,52 @@
+{
+  "project": {
+    "id": "apartment-120",
+    "name": "South garden apartment",
+    "units": "m",
+    "tolerance": 0.01,
+    "seed": 431
+  },
+  "floorplate": {
+    "outer": {
+      "id": "apartment",
+      "points": [
+        { "x": 0, "y": 0 },
+        { "x": 12, "y": 0 },
+        { "x": 12, "y": 10 },
+        { "x": 0, "y": 10 },
+        { "x": 0, "y": 0 }
+      ]
+    }
+  },
+  "program": {
+    "dwelling": {
+      "connectedPlan": true,
+      "bedrooms": 3,
+      "bathrooms": 2,
+      "openKitchen": true,
+      "livingSide": "south",
+      "compactHall": true
+    },
+    "targetUnitTypes": [
+      { "type": "three_bed", "minArea": 90, "maxArea": 150, "targetCount": 1 }
+    ],
+    "roomTypes": [
+      { "type": "bedroom", "minArea": 10, "minWidth": 2.7, "minDepth": 2.7, "requiresDaylight": true },
+      { "type": "living", "minArea": 14, "minWidth": 3, "minDepth": 3, "requiresDaylight": true },
+      { "type": "bathroom", "minArea": 3.5, "minWidth": 1.6, "minDepth": 2, "isWet": true },
+      { "type": "foyer", "minWidth": 1.2, "minDepth": 1.2 }
+    ]
+  },
+  "rules": {
+    "minCorridorWidth": 1.3,
+    "minRoomWidth": 2,
+    "minRoomDepth": 2,
+    "doorWidth": 0.9,
+    "gridModule": 0.1
+  },
+  "generationSettings": {
+    "layoutMode": "single_dwelling",
+    "variantCount": 5,
+    "strictness": "balanced"
+  }
+}

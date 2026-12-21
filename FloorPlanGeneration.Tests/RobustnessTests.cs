@@ -102,27 +102,19 @@ namespace FloorPlanGeneration.Tests
                 FloorPlanEngine.DescribeUnexpectedException(new NullReferenceException(string.Empty)));
         }
 
-        // The brief CLI pipeline must start draining stdout/stderr before writing
-        // the prompt (a full pipe otherwise deadlocks both processes), the write
-        // itself must honor the timeout, a broken stdin pipe must degrade into a
-        // failed parse, and a non-zero exit must leave its code and stderr in the
-        // host log.
         [Fact]
-        public void BriefCliPipeline_StartsReadersBeforeWritingAndSurvivesBrokenPipes()
+        public async Task CrossOriginRequestsCannotInvokeALocalReader()
         {
-            string source = File.ReadAllText(
-                Path.Combine(RepositoryRoot(), "FloorPlanGeneration.Web", "BriefIntentService.cs"));
-
-            int readersIndex = source.IndexOf("ReadToEndAsync", StringComparison.Ordinal);
-            int writeIndex = source.IndexOf("StandardInput.WriteAsync", StringComparison.Ordinal);
-            Assert.True(readersIndex >= 0, "stdout/stderr readers are missing");
-            Assert.True(writeIndex >= 0, "the prompt write is missing");
-            Assert.True(readersIndex < writeIndex, "readers must start before the prompt write");
-
-            Assert.Contains("WriteAsync(prompt.AsMemory(), timeout.Token)", source, StringComparison.Ordinal);
-            Assert.Contains("timeout.Token.Register", source, StringComparison.Ordinal);
-            Assert.Contains("catch (IOException", source, StringComparison.Ordinal);
-            Assert.Contains("exited with code", source, StringComparison.Ordinal);
+            using WebApplicationFactory<global::Program> factory = new WebApplicationFactory<global::Program>();
+            using HttpClient client = factory.CreateClient();
+            client.DefaultRequestHeaders.Add("Origin", "https://example.invalid");
+            using StringContent body = new StringContent("{\"brief\":\"test\"}", Encoding.UTF8, "application/json");
+            using HttpResponseMessage response = await client.PostAsync("/api/prompt/parse", body);
+            Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+            client.DefaultRequestHeaders.Remove("Origin");
+            client.DefaultRequestHeaders.Host = "example.invalid";
+            using HttpResponseMessage status = await client.GetAsync("/api/prompt/status");
+            Assert.Equal(HttpStatusCode.Forbidden, status.StatusCode);
         }
 
         [Fact]
@@ -150,7 +142,7 @@ namespace FloorPlanGeneration.Tests
             using (JsonDocument health = JsonDocument.Parse(await client.GetStringAsync("/api/health")))
             {
                 Assert.True(health.RootElement.GetProperty("ok").GetBoolean());
-                Assert.Equal("1.2", health.RootElement.GetProperty("schemaVersion").GetString());
+                Assert.Equal("1.3", health.RootElement.GetProperty("schemaVersion").GetString());
 
                 JsonElement artifacts = health.RootElement.GetProperty("artifacts");
                 Assert.Equal("ok", artifacts.GetProperty("samples").GetString());

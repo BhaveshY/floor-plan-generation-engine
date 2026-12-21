@@ -1110,7 +1110,7 @@ namespace FloorPlanGeneration.Generation
             return 1;
         }
 
-        private static IEnumerable<LabelLayout> CreateLabels(UnitLayout unit)
+        internal static IEnumerable<LabelLayout> CreateLabels(UnitLayout unit)
         {
             Polygon2 unitPolygon = ToPolygon(unit.Polygon);
             yield return new LabelLayout
@@ -1135,7 +1135,7 @@ namespace FloorPlanGeneration.Generation
             }
         }
 
-        private static string DwellingType(UnitMixPlanner mixPlanner)
+        internal static string DwellingType(UnitMixPlanner mixPlanner)
         {
             UnitTypeTarget counted = mixPlanner.Targets.FirstOrDefault(t => t.TargetCount > 0);
             if (counted != null)
@@ -1147,10 +1147,11 @@ namespace FloorPlanGeneration.Generation
             return weighted != null && weighted.TargetRatio > 0.0 ? weighted.Type : "one_bed";
         }
 
-        private static int BedroomsFor(string type)
+        internal static int BedroomsFor(string type)
         {
             string value = (type ?? string.Empty).ToLowerInvariant();
             if (value.Contains("studio") || value.Contains("rk")) { return 0; }
+            if (value.Contains("four") || value.Contains("4")) { return 4; }
             if (value.Contains("three") || value.Contains("3")) { return 3; }
             if (value.Contains("two") || value.Contains("2")) { return 2; }
             return 1;

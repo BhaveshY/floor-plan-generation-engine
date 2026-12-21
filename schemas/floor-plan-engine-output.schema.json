@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://bhaveshy.github.io/floor-plan-generation-engine/schemas/1.2/floor-plan-engine-output.schema.json",
+  "$id": "https://bhaveshy.github.io/floor-plan-generation-engine/schemas/1.3/floor-plan-engine-output.schema.json",
   "title": "Floor Plan Generation Engine Output",
-  "description": "Version 1.2 JSON contract for ranked floor plan generation results, validation diagnostics, layer names, stable external ids, and portable hypergraph output.",
+  "description": "Version 1.3 JSON contract for ranked floor plan generation results, validation diagnostics, layer names, stable external ids, and portable hypergraph output.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -199,7 +199,7 @@
       "properties": {
         "schemaVersion": {
           "type": "string",
-          "const": "1.2"
+          "const": "1.3"
         },
         "engineVersion": {
           "type": "string"
@@ -438,6 +438,10 @@
             "$ref": "#/$defs/wallLayout"
           }
         },
+        "windows": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/windowOpening" }
+        },
         "doorsOpenings": {
           "type": "array",
           "items": {
@@ -658,6 +662,10 @@
         "roomType": {
           "type": "string"
         },
+        "planLabel": {
+          "type": "string",
+          "description": "Drawing label derived from the room role and connections, numbered within each unit."
+        },
         "polygon": {
           "$ref": "#/$defs/polygon"
         },
@@ -759,6 +767,18 @@
         }
       }
     },
+    "windowOpening": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "location", "width", "hostWall", "roomId"],
+      "properties": {
+        "id": { "type": "string" },
+        "location": { "$ref": "#/$defs/point" },
+        "width": { "type": "number", "exclusiveMinimum": 0 },
+        "hostWall": { "type": "string" },
+        "roomId": { "type": "string" }
+      }
+    },
     "doorOpening": {
       "type": "object",
       "additionalProperties": false,
@@ -785,6 +805,7 @@
           "type": "number",
           "minimum": 0
         },
+        "kind": { "enum": ["passage", "door"] },
         "hostWall": {
           "type": "string"
         },

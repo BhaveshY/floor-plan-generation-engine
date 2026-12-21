@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# Resolve the real location when the skill is linked into an agent's folder.
+set -euo pipefail
+here="$(cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+if [[ -x "$here/../floorplan-gen" ]]; then
+  exec "$here/../floorplan-gen" "$@"
+fi
+root="$(cd "$here/../../.." && pwd)"
+sdk="$root/.dotnet/dotnet"
+if [[ ! -x "$sdk" ]]; then
+  sdk="$(command -v dotnet || true)"
+fi
+if [[ -z "$sdk" ]]; then
+  echo "Use the portable Plan Studio folder or install the .NET 8 SDK to run from source." >&2
+  exit 1
+fi
+project="$root/FloorPlanGeneration.Cli"
+app="$project/bin/Release/net8.0/FloorPlanGeneration.Cli.dll"
+# A linked skill can read its installation from another Codex workspace.
+# Only the user's current project may be writable there.
+if [[ -w "$project" ]]; then
+  # Sandboxed builds cannot always reach shared MSBuild workers or NuGet.
+  flags=(--disable-build-servers -m:1)
+  if [[ "${CODEX_SANDBOX_NETWORK_DISABLED:-}" == 1 && -f "$project/obj/project.assets.json" ]]; then
+    flags+=(--no-restore)
+  fi
+  "$sdk" build "$project" -c Release --nologo --verbosity quiet "${flags[@]}" >&2
+elif [[ ! -r "$app" ]]; then
+  echo "Run scripts/install-skill.command once in the Plan Studio checkout to prepare its local build." >&2
+  exit 1
+fi
+exec "$sdk" "$app" "$@"

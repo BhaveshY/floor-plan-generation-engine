@@ -1,7 +1,9 @@
-# EBA Floor Plan Generator — Agent Guide
+# Plan Studio — Agent Guide
 
-This file is for AI coding agents (Claude Code, Codex, Copilot, Cursor, …).
-Everything you need to set up, run, test, and safely modify this repository.
+For a design request, follow the [Plan Studio skill](.agents/skills/plan-studio/SKILL.md).
+Use the adjacent `plan` launcher (`plan.cmd` on Windows) with `--bundle` and a fresh output directory.
+Read the report, inspect the drawing, and show `index.html`. Keep `design.plan.json`
+to revise exactly the requested floor. The browser server is optional.
 
 ## What this is
 
@@ -13,7 +15,9 @@ or natural-language briefs, with a browser studio for editing and exporting them
   whole-apartment room layouts (`layoutMode: "single_dwelling"`).
 - `FloorPlanGeneration.Web/` — ASP.NET Core host + the vanilla-JS studio
   (`wwwroot/app.js`, `styles.css`, `index.html`). Stateless JSON API.
-- `FloorPlanGeneration.Cli/` — headless JSON-in/JSON-out runner.
+- `FloorPlanGeneration.Cli/` — headless CLI for drawings, sites, changes and `--ai-manifest`.
+- `FloorPlanGeneration.Exchange/` — shared, validated building model and file writers.
+  See [the handoff guide](docs/plan-handoff.md) and [verification commands](README.md#checking-the-studio-and-exports).
 - `FloorPlanGeneration.Tests/` — xUnit suite (engine + frontend contract tests).
 - `schemas/` — published input/output JSON Schemas. `samples/` — runnable inputs.
 - `adapters/grasshopper/` — paste-in Rhino/Grasshopper component (`fp_generate.py`)
@@ -21,7 +25,7 @@ or natural-language briefs, with a browser studio for editing and exporting them
   `test_fp_generate.py` exercises its full pipeline without Rhino
   (`python test_fp_generate.py` with the server running).
 
-## Setup and run (one command, installs everything)
+## Running the optional editor
 
 The run scripts check for a .NET 8 SDK and, if missing, download one into
 `./.dotnet` (no admin rights, no global install, nothing outside the repo).
@@ -48,7 +52,7 @@ curl -X POST http://localhost:5127/api/generate -H "Content-Type: application/js
 # -> "validVariantCount":4
 ```
 
-Headless generation without the web app: `./scripts/run-sample.ps1` (or `.sh`).
+With .NET 8, run `./.agents/skills/plan-studio/plan --sample courtyard --bundle outputs/site` from source.
 
 ## Build and test
 
@@ -60,15 +64,15 @@ Headless generation without the web app: `./scripts/run-sample.ps1` (or `.sh`).
 The suite must be fully green before any commit. **Stop the dev server before
 running tests** — a running server locks `FloorPlanGeneration.Web.dll`.
 
-## Optional: AI brief parsing (Codex)
+## Optional AI brief parsing
 
-If an authenticated `codex` CLI is on PATH, the server exposes its availability
-via `GET /api/prompt/status` (`{available, provider, providers}`).
-Natural-language briefs are interpreted by Codex (10–20 s per parse) via
-`POST /api/prompt/parse` `{brief}`, with the built-in heuristic parser as the
-automatic fallback. Env overrides: `FLOORPLAN_AI_PROVIDER` (`codex`/`off`),
-`FLOORPLAN_AI_MODEL`, and `FLOORPLAN_AI_CLI` (full path to the Codex CLI).
-The app is fully functional without Codex installed.
+The local reader is the default. `GET /api/prompt/status` checks the installed
+Codex and Claude CLI sign-in states. An explicit provider selection sends the
+brief through that provider with `POST /api/prompt/parse` and `{brief, provider}`.
+A failed reader preserves the previous drawing. These routes require loopback.
+Set `FLOORPLAN_AI_PROVIDER` to `auto`, `codex`, `claude` or `off`. For one provider,
+`FLOORPLAN_AI_CLI` accepts its absolute executable path and `FLOORPLAN_AI_MODEL`
+selects a model. No browser provider is needed for the headless workflow.
 
 ## Rules that keep changes safe
 

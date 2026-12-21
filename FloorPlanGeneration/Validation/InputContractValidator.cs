@@ -24,6 +24,10 @@ namespace FloorPlanGeneration.Validation
             bool staedtebau = input.GenerationSettings != null &&
                 string.Equals(input.GenerationSettings.LayoutMode, "staedtebau_v2", StringComparison.OrdinalIgnoreCase);
             ValidateProgram(input.Program, staedtebau, diagnostics);
+            if (FloorPlanEngine.IsSingleDwelling(input) && input.Program?.Dwelling != null)
+            {
+                ValidateDwelling(input.Program.Dwelling, diagnostics);
+            }
             ValidateRules(input.Rules, diagnostics);
             ValidateGenerationSettings(input.GenerationSettings, diagnostics);
             if (staedtebau)
@@ -216,6 +220,25 @@ namespace FloorPlanGeneration.Validation
                 if (roomRule == null || string.IsNullOrWhiteSpace(roomRule.Type))
                 {
                     diagnostics.Add(Diagnostic.Error("input.invalid_room_type_rule", "Room type rules require a non-empty type."));
+                }
+            }
+        }
+
+        private static void ValidateDwelling(DwellingProgram program, List<Diagnostic> diagnostics)
+        {
+            if (program.Bedrooms < -1 || program.Bedrooms > 4 || program.Bathrooms < 0 || program.Bathrooms > 4 ||
+                program.Kitchens < 0 || program.Kitchens > 4 || program.Livings < 0 || program.Livings > 3 ||
+                program.Study < 0 || program.Study > 2 || program.Dining < 0 || program.Dining > 2 ||
+                program.Store < 0 || program.Store > 2 || program.Utility < 0 || program.Utility > 2 ||
+                program.Pooja < 0 || program.Pooja > 2 || program.Balcony < 0 || program.Balcony > 4)
+            {
+                diagnostics.Add(Diagnostic.Error("input.dwelling_counts", "Room counts exceed the dwelling schema limits.", "program.dwelling"));
+            }
+            foreach (string side in new[] { program.EntrySide, program.LivingSide })
+            {
+                if (side != null && side != "auto" && side != "north" && side != "east" && side != "south" && side != "west")
+                {
+                    diagnostics.Add(Diagnostic.Error("input.dwelling_side", "Choose north, east, south, west or auto.", "program.dwelling"));
                 }
             }
         }

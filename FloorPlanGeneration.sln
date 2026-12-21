@@ -1,4 +1,4 @@
-Microsoft Visual Studio Solution File, Format Version 12.00
+﻿Microsoft Visual Studio Solution File, Format Version 12.00
 # Visual Studio Version 17
 VisualStudioVersion = 17.0.31903.59
 MinimumVisualStudioVersion = 10.0.40219.1
@@ -9,6 +9,8 @@ EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "FloorPlanGeneration.Web", "FloorPlanGeneration.Web\FloorPlanGeneration.Web.csproj", "{B9208623-5EC4-41FB-9C90-F07876C23DD6}"
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "FloorPlanGeneration.Tests", "FloorPlanGeneration.Tests\FloorPlanGeneration.Tests.csproj", "{72B8BC62-A4DF-429B-910F-B796AC281C58}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "FloorPlanGeneration.Exchange", "FloorPlanGeneration.Exchange\FloorPlanGeneration.Exchange.csproj", "{F4CAE54D-CC4B-498F-BBA4-E16C9AFA79A8}"
 EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
@@ -32,5 +34,9 @@ Global
 		{72B8BC62-A4DF-429B-910F-B796AC281C58}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{72B8BC62-A4DF-429B-910F-B796AC281C58}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{72B8BC62-A4DF-429B-910F-B796AC281C58}.Release|Any CPU.Build.0 = Release|Any CPU
+		{F4CAE54D-CC4B-498F-BBA4-E16C9AFA79A8}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{F4CAE54D-CC4B-498F-BBA4-E16C9AFA79A8}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{F4CAE54D-CC4B-498F-BBA4-E16C9AFA79A8}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{F4CAE54D-CC4B-498F-BBA4-E16C9AFA79A8}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 EndGlobal

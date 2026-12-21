@@ -82,7 +82,7 @@ namespace FloorPlanGeneration.Generation
                 .GroupBy(u => u.Type, StringComparer.OrdinalIgnoreCase)
                 .ToDictionary(g => g.Key, g => g.Count(), StringComparer.OrdinalIgnoreCase);
 
-            int targetCountSum = _targets.Sum(t => Math.Max(0, t.TargetCount));
+            long targetCountSum = _targets.Sum(t => Math.Max(0L, t.TargetCount));
             int actualCount = actual.Values.Sum();
             if (actualCount == 0)
             {
@@ -121,7 +121,7 @@ namespace FloorPlanGeneration.Generation
 
         public bool StrictCountsSatisfied(IEnumerable<UnitLayout> units)
         {
-            int targetCountSum = _targets.Sum(t => Math.Max(0, t.TargetCount));
+            long targetCountSum = _targets.Sum(t => Math.Max(0L, t.TargetCount));
             if (targetCountSum == 0)
             {
                 return true;

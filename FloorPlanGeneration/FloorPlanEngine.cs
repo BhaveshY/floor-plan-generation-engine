@@ -46,11 +46,18 @@ namespace FloorPlanGeneration
             return firstLine.Length > 0 ? ex.GetType().FullName + ": " + firstLine : ex.GetType().FullName;
         }
 
-        public EngineOutput Generate(EngineInput input)
+        public EngineOutput Generate(EngineInput input) => Generate(input, true);
+
+        // Drawings need the physical plan, not the dense adjacency matrices
+        // exported for graph consumers. Each alternative used to allocate five
+        // such matrices before the agent could select a single option.
+        public EngineOutput GenerateForDrawing(EngineInput input) => Generate(input, false);
+
+        private EngineOutput Generate(EngineInput input, bool includeHypergraph)
         {
             try
             {
-                return GenerateCore(input);
+                return GenerateCore(input, includeHypergraph);
             }
             catch (Exception ex)
             {
@@ -142,7 +149,7 @@ namespace FloorPlanGeneration
             }
         }
 
-        private EngineOutput GenerateCore(EngineInput input)
+        private EngineOutput GenerateCore(EngineInput input, bool includeHypergraph)
         {
             EngineOutput output = new EngineOutput
             {
@@ -185,9 +192,14 @@ namespace FloorPlanGeneration
                 return output;
             }
 
-            CandidateGenerator generator = new CandidateGenerator(cleaned);
+            CandidateGenerator generator = new CandidateGenerator(cleaned, includeHypergraph);
             List<LayoutVariant> candidates = generator.Generate();
             output.Diagnostics.AddRange(generator.Diagnostics);
+            if (HasErrors(generator.Diagnostics))
+            {
+                output.Status = "failed";
+                return output;
+            }
             if (candidates.Count == 0)
             {
                 output.Diagnostics.Add(Diagnostic.Error("generation.no_candidates", "Candidate generation produced no variants."));
@@ -198,7 +210,7 @@ namespace FloorPlanGeneration
             foreach (LayoutVariant variant in candidates)
             {
                 NormalizeVariant(variant, output.ProjectId);
-                ValidateVariantGeometry(variant, cleaned, generator.MixPlanner);
+                ValidateVariantGeometry(variant, cleaned, generator.MixPlanner, validateHypergraph: includeHypergraph);
                 ScoreVariant(variant, cleaned, generator.MixPlanner);
                 AddDiagnosticsFromValidation(variant);
             }
@@ -520,6 +532,11 @@ namespace FloorPlanGeneration
 
             if (IsSingleDwelling(input.Source))
             {
+                if (ConnectedDwellingPlanner.Enabled(input.Source.Program.Dwelling))
+                {
+                    ConnectedDwellingPlanner planner = new ConnectedDwellingPlanner(input, new UnitMixPlanner(input.Source.Program));
+                    diagnostics.AddRange(planner.Feasibility());
+                }
                 // A single dwelling has no corridor or unit bands; the plate only
                 // needs to host its room program, which the generator validates.
                 Bounds2 dwellingBounds = input.Floorplate.Bounds();
@@ -595,7 +612,8 @@ namespace FloorPlanGeneration
             LayoutVariant variant,
             CleanedInput input,
             UnitMixPlanner mixPlanner,
-            bool validateDerivedArtifacts = true)
+            bool validateDerivedArtifacts = true,
+            bool validateHypergraph = true)
         {
             ValidationReport report = new ValidationReport();
             double tolerance = input.Tolerance;
@@ -845,6 +863,17 @@ namespace FloorPlanGeneration
                     room.Id);
                 double minWidth = roomRule != null && roomRule.MinWidth > 0.0 ? roomRule.MinWidth : input.Source.Rules.MinRoomWidth;
                 double minDepth = roomRule != null && roomRule.MinDepth > 0.0 ? roomRule.MinDepth : input.Source.Rules.MinRoomDepth;
+                if ((room.RoomType == "hall" || room.RoomType == "foyer") && roomRule == null && IsSingleDwelling(input.Source) &&
+                    ConnectedDwellingPlanner.Enabled(input.Source.Program.Dwelling))
+                {
+                    minWidth = minDepth = input.Source.Rules.MinCorridorWidth;
+                }
+                if (room.RoomType == "guest_wc" && roomRule == null && IsSingleDwelling(input.Source) &&
+                    ConnectedDwellingPlanner.Enabled(input.Source.Program.Dwelling))
+                {
+                    minWidth = 1.35;
+                    minDepth = 1.8;
+                }
                 double shortSide = Math.Min(roomBounds.Width, roomBounds.Height);
                 double longSide = Math.Max(roomBounds.Width, roomBounds.Height);
                 string roomRuleSeverity = ConfiguredRuleSeverity(input);
@@ -853,14 +882,14 @@ namespace FloorPlanGeneration
                     "room_min_width",
                     staedtebau || shortSide + tolerance >= minWidth,
                     roomRuleSeverity,
-                    "Room width is below its configured minimum.",
+                    FormattableString.Invariant($"Room width is {shortSide:0.###} m. Minimum width is {minWidth:0.###} m."),
                     room.Id);
                 AddCheck(
                     report,
                     "room_min_depth",
                     staedtebau || longSide + tolerance >= minDepth,
                     roomRuleSeverity,
-                    "Room depth is below its configured minimum.",
+                    FormattableString.Invariant($"Room depth is {longSide:0.###} m. Minimum depth is {minDepth:0.###} m."),
                     room.Id);
                 if (roomRule != null && roomRule.MinArea > 0.0)
                 {
@@ -869,7 +898,7 @@ namespace FloorPlanGeneration
                         "room_min_area",
                         staedtebau || measuredRoomArea + tolerance >= roomRule.MinArea,
                         roomRuleSeverity,
-                        "Room area is below its type minimum.",
+                        FormattableString.Invariant($"Room area is {measuredRoomArea:0.###} m². Minimum area is {roomRule.MinArea:0.###} m²."),
                         room.Id);
                 }
                 if (roomRule != null && roomRule.MaxArea > 0.0)
@@ -879,7 +908,7 @@ namespace FloorPlanGeneration
                         "room_max_area",
                         staedtebau || measuredRoomArea <= roomRule.MaxArea + tolerance,
                         roomRuleSeverity,
-                        "Room area exceeds its type maximum.",
+                        FormattableString.Invariant($"Room area is {measuredRoomArea:0.###} m². Maximum area is {roomRule.MaxArea:0.###} m²."),
                         room.Id);
                 }
                 if (roomRule != null && roomRule.MaxAspect > 0.0)
@@ -890,7 +919,7 @@ namespace FloorPlanGeneration
                         "room_max_aspect",
                         staedtebau || aspect <= roomRule.MaxAspect + tolerance,
                         roomRuleSeverity,
-                        "Room aspect ratio exceeds its type maximum.",
+                        FormattableString.Invariant($"Room aspect ratio is {aspect:0.###}. Maximum is {roomRule.MaxAspect:0.###}."),
                         room.Id);
                 }
                 for (int j = i + 1; j < variant.Rooms.Count; j++)
@@ -972,6 +1001,10 @@ namespace FloorPlanGeneration
             knownSpaceIds.Add("outside");
 
             Dictionary<string, Polygon2> spacePolygons = BuildSpacePolygonIndex(variant);
+            foreach (CleanedFixedElement element in input.FixedElements.Where(e => e.BlocksGeneration && e.Type is "core" or "stair" or "lift"))
+            {
+                if (knownSpaceIds.Add(element.Id)) spacePolygons.Add(element.Id, element.Polygon);
+            }
 
             foreach (DoorOpening door in variant.DoorsOpenings)
             {
@@ -1023,7 +1056,8 @@ namespace FloorPlanGeneration
                         "room_reachable",
                         reachable.Contains(room.Id),
                         "error",
-                        "Every room must be reachable from the dwelling entry or shared corridor through doors.",
+                        IsSingleDwelling(input.Source) ? "Every room needs a route from the dwelling entry." :
+                            "Every room needs a route from the corridor without passing through a bedroom or bathroom.",
                         room.Id);
                 }
             }
@@ -1042,7 +1076,7 @@ namespace FloorPlanGeneration
                 "error",
                 "Generated elements must use the published generated layer names.",
                 variant.VariantId);
-            if (validateDerivedArtifacts)
+            if (validateDerivedArtifacts && validateHypergraph)
             {
                 AddCheck(
                     report,
@@ -1051,6 +1085,9 @@ namespace FloorPlanGeneration
                     "error",
                     "Variant topology must expose a valid hypergraph contract.",
                     variant.VariantId);
+            }
+            if (validateDerivedArtifacts)
+            {
                 AddCheck(
                     report,
                     "topology_matches_doors",
@@ -1065,6 +1102,19 @@ namespace FloorPlanGeneration
                 ValidateStaedtebauAreaContract(report, variant, grossArea, input.Floorplate, tolerance);
             }
 
+            bool connected = IsSingleDwelling(input.Source) && ConnectedDwellingPlanner.Enabled(input.Source.Program.Dwelling);
+            bool exactMix = IsExactFloor(input.Source);
+            if (exactMix)
+                CheckFloorEnvelope(report, variant, input, spacePolygons);
+            if (connected)
+            {
+                ConnectedDwellingPlanner planner = new ConnectedDwellingPlanner(input, mixPlanner);
+                foreach (Diagnostic issue in planner.Check(variant))
+                {
+                    AddCheck(report, issue.Code, false, "error", issue.Message, issue.SourceId);
+                }
+            }
+
             if (IsStrict(input))
             {
                 AddCheck(
@@ -1077,8 +1127,101 @@ namespace FloorPlanGeneration
             }
 
             report.Passed = report.Checks.All(c => c.Passed || !IsError(c.Severity));
+            RefreshPlanLabels(variant, IsSingleDwelling(input.Source) && input.Source.Program.Dwelling?.Ensuite == true);
+            // Recompute derived glazing for both generated and submitted plans.
+            // Never reuse client-supplied windows after a wall edit.
+            variant.Windows = report.Passed ? FacadeGlazing.Build(variant, input) : null;
+            if (variant.Windows != null && (connected || exactMix))
+            {
+                HashSet<string> balconies = new HashSet<string>(variant.Rooms.Where(r => r.RoomType == "balcony").Select(r => r.Id));
+                HashSet<string> glazed = new HashSet<string>(variant.Windows.Select(w => w.RoomId));
+                foreach (RoomLayout room in variant.Rooms.Where(r => connected ? ConnectedDwellingPlanner.IsHabitable(r) :
+                    RequiresDaylight(r, input.Source.Rules, input.Source.Program)))
+                {
+                    bool opening = glazed.Contains(room.Id) || balconies.Count > 0 && variant.DoorsOpenings.Any(d =>
+                        d.ConnectsSpaces.Contains(room.Id) && d.ConnectsSpaces.Any(balconies.Contains));
+                    AddCheck(report, "room_exterior_opening", opening, "error", "Provide a window or direct balcony door to this room.", room.Id);
+                }
+                report.Passed = report.Checks.All(c => c.Passed || !IsError(c.Severity));
+                if (!report.Passed) variant.Windows = null;
+            }
             variant.Validation = report;
             variant.Status = report.Passed ? "valid" : "failed";
+        }
+
+        internal static bool IsExactFloor(EngineInput input) =>
+            !IsSingleDwelling(input) && !IsStaedtebau(input) &&
+            string.Equals(input.GenerationSettings?.Strictness, "strict", StringComparison.OrdinalIgnoreCase) &&
+            input.Program?.TargetUnitTypes?.Any(t => t?.TargetCount > 0) == true;
+
+        private static void CheckFloorEnvelope(ValidationReport report, LayoutVariant plan, CleanedInput input, Dictionary<string, Polygon2> spaces)
+        {
+            const double tolerance = 0.00001;
+            // A moved door can still be on its long host wall after it has
+            // crossed the corner of the room it is supposed to serve.
+            foreach (DoorOpening door in plan.DoorsOpenings)
+            {
+                if (door.ConnectsSpaces?.Count != 2 || door.Location == null) continue;
+                bool Fits(string id)
+                {
+                    if (!spaces.TryGetValue(id, out Polygon2 p) && id != "outside") return false;
+                    return PlanEdge.Union((p ?? input.Floorplate).Edges().Select(e => new PlanEdge(e.Start, e.End)))
+                        .Any(e => e.Covers(door.Location, door.Width + 0.18, tolerance));
+                }
+                AddCheck(report, "door_clearance", door.ConnectsSpaces.All(Fits), "error",
+                    "The opening and both jambs must fit the shared edge.", door.Id);
+            }
+            AccessInput access = input.Source.Access;
+            foreach (Point2 point in access.EntryPoints.Concat(access.VerticalCoreAccess))
+                AddCheck(report, "fixed_access", plan.DoorsOpenings.Any(d => d.Location?.EqualsWithin(point, tolerance) == true &&
+                    plan.Corridors.Any(c => d.ConnectsSpaces?.Contains(c.Id) == true)), "error",
+                    "A fixed entrance or vertical access point has moved.", "access");
+
+            IEnumerable<PlanEdge> boundaries = plan.Rooms.SelectMany(r => PlanEdge.Ring(r.Polygon))
+                .Concat(plan.Corridors.SelectMany(c => PlanEdge.Ring(c.Polygon)))
+                .Concat(input.Source.FixedElements.Where(f => f.BlocksGeneration && f.Type is "core" or "stair" or "lift" or "shaft")
+                    .SelectMany(f => PlanEdge.Ring(f.Polygon)));
+            List<PlanEdge> expected = PlanEdge.Union(boundaries).ToList();
+            List<PlanEdge> walls = PlanEdge.Union(plan.Walls.Where(w => w.Centerline?.Start != null && w.Centerline.End != null)
+                .Select(w => new PlanEdge(w.Centerline.Start, w.Centerline.End))).ToList();
+            bool matches = expected.Count == walls.Count && expected.Zip(walls, (a, b) => a.Vertical == b.Vertical &&
+                Math.Abs(a.Axis - b.Axis) < tolerance && Math.Abs(a.Lo - b.Lo) < tolerance && Math.Abs(a.Hi - b.Hi) < tolerance).All(same => same);
+            AddCheck(report, "floor_walls", matches, "error", "Align wall runs with room, core and corridor boundaries.", plan.VariantId);
+        }
+
+        // Match schedules and drawings even after a project round-trip. Room
+        // IDs remain stable keys, distinct from these human-readable labels.
+        private static void RefreshPlanLabels(LayoutVariant variant, bool ensuite)
+        {
+            HashSet<string> bedrooms = new HashSet<string>(variant.Rooms.Where(r => r.RoomType == "bedroom").Select(r => r.Id));
+            HashSet<string> privateAccess = new HashSet<string>(variant.DoorsOpenings
+                .Where(d => d.ConnectsSpaces.Any(bedrooms.Contains)).SelectMany(d => d.ConnectsSpaces));
+            HashSet<string> halls = new HashSet<string>(variant.Rooms.Where(r => r.RoomType == "hall").Select(r => r.UnitId));
+            string Title(RoomLayout room)
+            {
+                switch (room.RoomType)
+                {
+                    case "foyer": return halls.Contains(room.UnitId) ? "ENTRY" : "HALL";
+                    case "living_sleeping": return "STUDIO";
+                    case "bathroom": return ensuite && privateAccess.Contains(room.Id) ? "EN SUITE" : "BATH";
+                    default: return (room.RoomType ?? "room").Replace('_', ' ').ToUpperInvariant();
+                }
+            }
+
+            Dictionary<string, string> labels = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (IGrouping<(string Unit, string Title), RoomLayout> group in variant.Rooms.GroupBy(r => (r.UnitId, Title(r))))
+            {
+                int count = 0;
+                foreach (RoomLayout room in group)
+                {
+                    string suffix = group.Count() > 1 ? " " + (++count).ToString(CultureInfo.InvariantCulture) : string.Empty;
+                    room.PlanLabel = group.Key.Title + suffix;
+                    labels[room.Id] = room.PlanLabel;
+                }
+            }
+            // Submitted JSON can contain separate copies of the same room.
+            foreach (RoomLayout nested in variant.Units.SelectMany(unit => unit.Rooms))
+                if (labels.TryGetValue(nested.Id, out string name)) nested.PlanLabel = name;
         }
 
         private static void ScoreVariant(LayoutVariant variant, CleanedInput input, UnitMixPlanner mixPlanner)
@@ -1119,6 +1262,12 @@ namespace FloorPlanGeneration
                 adjacencyWeight;
 
             score = weightTotal <= 0.0 ? 0.0 : score / weightTotal;
+            if (IsSingleDwelling(input.Source) && ConnectedDwellingPlanner.Enabled(input.Source.Program.Dwelling))
+            {
+                // In a single dwelling every partition tiles the same envelope.
+                // Building net/gross and mix scores cannot distinguish alternatives.
+                score = ConnectedDwellingPlanner.Quality(variant.Rooms, input);
+            }
             if (!variant.Validation.Passed)
             {
                 score *= 0.25;
@@ -1734,6 +1883,9 @@ namespace FloorPlanGeneration
                 AddDoorNeighbor(adjacency, door.ConnectsSpaces[0], door.ConnectsSpaces[1]);
                 AddDoorNeighbor(adjacency, door.ConnectsSpaces[1], door.ConnectsSpaces[0]);
             }
+            HashSet<string> terminal = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (!IsSingleDwelling(input.Source))
+                terminal.UnionWith(variant.Rooms.Where(RoomTemplateGenerator.PrivateRoom).Select(room => room.Id));
             IEnumerable<string> starts = IsSingleDwelling(input.Source)
                 ? new[] { "outside" }
                 : variant.Corridors
@@ -1757,7 +1909,7 @@ namespace FloorPlanGeneration
 
                 foreach (string connected in neighbors)
                 {
-                    if (reachable.Add(connected))
+                    if (reachable.Add(connected) && !terminal.Contains(connected))
                     {
                         pending.Enqueue(connected);
                     }

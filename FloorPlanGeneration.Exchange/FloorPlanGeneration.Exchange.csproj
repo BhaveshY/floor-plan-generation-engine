@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <Description>Validated building model and deterministic IFC and DXF writers.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\FloorPlanGeneration\FloorPlanGeneration.csproj" />
+  </ItemGroup>
+</Project>

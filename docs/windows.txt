@@ -1,0 +1,31 @@
+Plan Studio for Windows
+
+1. Extract the whole ZIP to a writable folder such as Documents.
+2. Open the inner Plan Studio folder in Codex as a local Windows project.
+   Choose the folder containing AGENTS.md and Example. Use native Windows
+   PowerShell. No SDK, Revit, Vectorworks or local server is needed.
+3. Start a new chat. Try these two messages in order.
+
+$plan-studio Show me the Courtyard sample. Save it as a new project called First. Give me the interactive plan and keep it editable.
+
+In Building B, level 03, apartment North 08, move the bedroom's west wall 30 cm to the left. Keep the other apartments and floors unchanged. Show me before and after.
+
+For your own project, replace the example with your brief. Include dimensions,
+number of buildings, floor counts, apartment mix, orientation and any fixed cores.
+Ask Codex to flag anything it cannot fit. Review the assumptions and geometry.
+
+If the skill picker is missing, start a new local chat in this folder and say
+"Read AGENTS.md and use Plan Studio to show me the Courtyard sample."
+
+To look around first, open Example\index.html in a browser. Select a building,
+level, apartment or room. Copy a change request into Codex. Keep the output
+folder, especially design.plan.json, so you can continue in another chat.
+
+Optional editor for a single floor
+Open Start Studio.cmd, then visit http://127.0.0.1:5127 in a browser.
+Use Open to load an individual floor's design.plan.json. For a multi-building
+project use the files in plans\<type> or ask the agent to edit a specific level.
+Stop the editor with Ctrl+C. The offline review works without this step.
+
+Plan Studio produces design studies. Cores are reserved spaces. Ask your
+architect to check stairs, egress, accessibility, structure and local rules.

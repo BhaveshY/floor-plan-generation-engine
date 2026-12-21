@@ -1,0 +1,303 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy"
+ content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Plan Studio</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;color:var(--foreground,#1b2c2a);font:14px/1.45 var(--font-sans,system-ui,sans-serif)}
+main{max-width:1450px;margin:auto}
+button,select,input,textarea{font:inherit;color:inherit;min-width:0}
+button,select,input,textarea{min-height:36px;border:1px solid var(--border,#ccd5d3);border-radius:8px;background:var(--card,#fff);padding:6px 10px}
+button,select{cursor:pointer}
+button:hover,select:hover{background:var(--secondary,#edf3f1)}
+button:focus-visible,select:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px solid #34786c;outline-offset:1px}
+button:disabled{opacity:.42;cursor:default}
+button[aria-pressed=true],#copy{background:#1b423b;color:#fff;border-color:#1b423b}
+#copy:enabled:hover{background:#29685c}
+nav,section,.row{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+nav{padding:10px 0}
+#tools{margin-left:auto}
+#paper{position:relative;background:white;color:#182325;overflow:hidden;padding:16px;border-radius:var(--radius,10px)}
+svg{display:block;width:100%;height:auto;max-height:840px;user-select:none;touch-action:pan-y}
+[data-room],[data-block]{cursor:pointer}
+[data-block]:hover>path:first-child,[data-block]:focus>path:first-child{fill:#e2f1e9;stroke:#36856e;stroke-width:.35}
+[data-room].revised{fill:#e1f3ea}
+[data-door].revised>*{stroke:#16775f;stroke-width:.05}
+[data-room]:hover,[data-room]:focus{fill:#eef3eb;outline:none}
+[data-room].chosen{fill:#c5e7db}
+svg.clean .fittings{display:none}
+#readout{min-height:26px;margin:6px 0 2px;font-size:13px;font-variant-numeric:tabular-nums}
+section{padding:4px 0 10px}
+#note{flex:1;min-width:125px}
+#manual{width:100%;font-size:13px;margin:4px 0}
+[hidden]{display:none!important}
+#tools button{min-width:36px}
+@media(max-width:600px){
+ body{font-size:13px}
+ button,select,input{padding:5px 7px}
+ #tools{margin-left:0}
+ #paper{padding:16px}
+}
+@media print{
+ nav,section,#readout,#manual{display:none}
+ #paper{padding:0}
+ svg{width:100%;height:auto;max-height:none}
+ [data-room].chosen,[data-room].revised{fill:white}
+}
+</style>
+</head>
+<body>
+<main>
+<nav aria-label="Drawing">
+ <select id="building" aria-label="Building" hidden></select>
+ <select id="floor" aria-label="Level" hidden></select>
+ <select id="unit" aria-label="Apartment" hidden></select>
+ <div id="tools" class="row">
+  <button id="compare" hidden aria-pressed="false">Before</button>
+  <button id="fittings" aria-pressed="true" hidden>Furniture</button>
+  <button id="out" aria-label="Zoom out">−</button>
+  <button id="fit">Fit</button>
+  <button id="in" aria-label="Zoom in">+</button>
+ </div>
+</nav>
+<div id="paper"></div>
+<div id="readout" role="status"></div>
+<section aria-label="Request a change">
+ <input id="note" aria-label="Change for your agent" placeholder="Describe a change for your agent…" maxlength="1500">
+ <button id="copy" disabled>Copy request</button>
+ <textarea id="manual" readonly rows="4" aria-label="Change request" hidden></textarea>
+</section>
+</main>
+<script>
+"use strict";
+const data = /*PLAN_DATA*/null;
+const $ = id => document.getElementById(id);
+const paper = $("paper"), building = $("building"), floor = $("floor"), unit = $("unit");
+const number = n => String(n).padStart(2, "0");
+const label = id => id.replace(/^unit-/, "").replace(/-/g," ").replace(/^[a-z]/, c => c.toUpperCase());
+const blocks = data.buildings || [];
+let svg, drawing, block, address, original = false, focus, frame, selected = "", zoom = 1, pan = null;
+document.title = data.name + " · Plan Studio";
+const options = (el, items) => el.replaceChildren(...items.map(([value, name]) => new Option(name, value)));
+options(building, [["","Site"], ...blocks.map(b => [b.id,"Building " + b.id])]);
+building.hidden = !blocks.length;
+function openBlock(id, n = 1, home) {
+  building.value = id;
+  block = blocks.find(b => b.id === id);
+  floor.hidden = !block;
+  if (block) {
+    options(floor, block.levels.map((_, i) => [String(i+1),"L" + number(i+1) + " · " + (block.baseElevation + i * block.floorHeight).toFixed(2) + " m"]));
+    floor.value = String(n);
+  }
+  openFloor(home);
+}
+function openFloor(home) {
+  address = block ? block.id + "/" + number(floor.value) : "";
+  drawing = block ? data.drawings[block.levels[Number(floor.value)-1]] : data.site ? null : data.drawings.plan;
+  selected = "";
+  original = false;
+  show(home || "");
+}
+function boxOf(el) {
+  const b = el.getBBox();
+  return {x:b.x, y:b.y, w:b.width, h:b.height};
+}
+function roomNodes(){return Array.from(svg.querySelectorAll("[data-room]"))}
+function activate(el, action){
+  el.setAttribute("role","button");
+  el.setAttribute("tabindex","0");
+  el.addEventListener("click", e => { if (!dragged) action(e); });
+  el.addEventListener("keydown", e => {
+    if (e.key === "Enter" || e.key === " ") { e.preventDefault();action(e); }
+  });
+}
+function show(home) {
+  paper.innerHTML = drawing ? (original ? drawing.previous : drawing.svg) : data.site;
+  svg = paper.querySelector("svg");
+  svg.setAttribute("role","group");
+  svg.setAttribute("aria-label", address || data.name);
+  const north = svg.querySelector("[data-north]");
+  if (north && block) north.setAttribute("transform",north.getAttribute("transform") + " rotate(" + block.rotation + ")");
+  svg.classList.toggle("clean",$("fittings").getAttribute("aria-pressed") !== "true");
+  $("fittings").hidden = !svg.querySelector("[data-symbol]");
+  $("compare").hidden = !drawing?.previous;
+  $("compare").setAttribute("aria-pressed",String(original));
+  $("compare").textContent = original ? "After" : "Before";
+  for (const el of svg.querySelectorAll("[data-block]")) activate(el, () => openBlock(el.dataset.block));
+  for (const el of svg.querySelectorAll("[data-door]")) el.classList.toggle("revised", !original && drawing.moved.includes(el.dataset.door));
+  const spaces = roomNodes();
+  const ids = [...new Set(spaces.map(node => node.dataset.unit).filter(Boolean))].sort();
+  unit.hidden = ids.length < 2;
+  options(unit,[["","All units"], ...ids.map(id => [id,label(id)])]);
+  if (ids.length > 1 && ids.includes(home)) unit.value = home;
+  for (const el of spaces) {
+    el.classList.toggle("revised", !original && drawing.changed.includes(el.dataset.room));
+    el.setAttribute("aria-label", [el.dataset.unit, el.dataset.label,el.dataset.area + " m²"].join(" · "));
+    activate(el, () => {
+      selected = selected === el.dataset.room ? "" : el.dataset.room;
+      if (ids.length > 1 && unit.value !== el.dataset.unit) {
+        unit.value = el.dataset.unit;
+        fit();
+      } else describe();
+    });
+  }
+  const b = svg.viewBox.baseVal;
+  focus = {x:b.x,y:b.y,w:b.width,h:b.height};
+  fit();
+}
+function isolate(rooms,x,y,w,h){
+  const layer = document.createElementNS(svg.namespaceURI,"g");
+  layer.id = "detail";
+  svg.append(layer);
+  const item = (kind, attrs) => {
+    const node = document.createElementNS(svg.namespaceURI,kind);
+    for (const [k,v] of Object.entries(attrs)) node.setAttribute(k, v);
+    layer.append(node);
+    return node;
+  };
+  const path = "M-100000 -100000h200000v200000h-200000Z M" + (x-.09) + " " + (y-.09) + "h" + (w+.18) + "v" + (h+.18) + "h-" + (w+.18) + "Z";
+  item("path",{d:path,fill:"white","fill-rule":"evenodd"});
+  const line = (x1,y1,x2,y2,weight=.012) => item("line",{x1,y1,x2,y2,stroke:"#415452","stroke-width":weight});
+  for (const horizontal of [true,false]) for (const far of [false,true]) {
+    const at = horizontal ? y + (far ? h : 0) : x + (far ? w : 0);
+    const offset = far ? 1 : -1;
+    const cuts = new Set();
+    for(const r of rooms){
+      const edge = horizontal ? r.y + (far ? r.h : 0) : r.x + (far ? r.w : 0);
+      if(Math.abs(edge-at) > .0001) continue;
+      const start = horizontal ? r.x : r.y;
+      cuts.add(+start.toFixed(5));
+      cuts.add(+(start + (horizontal ? r.w : r.h)).toFixed(5));
+    }
+    const marks = [...cuts].sort((a,b)=>a-b);
+    const point = (v, s=0) => horizontal ? [v, at + offset*s] : [at + offset*s,v];
+    if(marks.length < 2) continue;
+    line(...point(marks[0]-.06,.46),...point(marks.at(-1)+.06,.46));
+    marks.forEach((v,i)=>{
+      line(...point(v,.17),...point(v,.55));
+      line(...point(v-.05,.46+.05*offset),...point(v+.05,.46-.05*offset),.021);
+      if(!i) return;
+      const [tx,ty] = point((marks[i-1]+v)/2,.46);
+      const transform = "translate(" + tx + " " + ty + ") rotate(" + (horizontal ? 0 : -90) + ")";
+      item("text",{transform,y:-.055,"font-size":.155,"text-anchor":"middle",fill:"#20322f"}).textContent=(v-marks[i-1]).toFixed(2);
+    });
+  }
+}
+function fit(){
+  zoom = 1;
+  svg.querySelector("#detail")?.remove();
+  let b = focus;
+  if (unit.value) {
+    const rooms = roomNodes().filter(el => el.dataset.unit === unit.value).map(boxOf);
+    const x = Math.min(...rooms.map(r => r.x)), y = Math.min(...rooms.map(r => r.y));
+    const w = Math.max(...rooms.map(r => r.x+r.w))-x, h = Math.max(...rooms.map(r => r.y+r.h))-y;
+    isolate(rooms,x,y,w,h);
+    b = {x:x-.83,y:y-.83,w:w+1.66,h:h+1.66};
+  }
+  svg.setAttribute("width", "1600");
+  svg.setAttribute("height", String(1600 * b.h / b.w));
+  frame = b;
+  pan = {...b};
+  view();
+  describe();
+}
+function view(){
+  svg.setAttribute("viewBox",[pan.x,pan.y,pan.w,pan.h].join(" "));
+  $("out").disabled = zoom <= 1;
+  $("in").disabled = zoom >= 32;
+  svg.style.cursor = zoom > 1 ? "grab" : "";
+  svg.style.touchAction = zoom > 1 ? "none" : "pan-y";
+}
+function magnify(factor){
+  const next = Math.min(32,Math.max(1,zoom * factor));
+  if (next === 1) { fit();return; }
+  const scale = zoom / next;
+  pan.x += (1-scale)*pan.w/2;
+  pan.y += (1-scale)*pan.h/2;
+  pan.w *= scale;
+  pan.h *= scale;
+  zoom = next;
+  view();
+}
+let drag = null, dragged = false;
+paper.addEventListener("pointerdown",e => {
+  dragged = false;
+  if (zoom > 1) drag = {x:e.clientX,y:e.clientY,view:{...pan},scale:svg.getScreenCTM().a};
+});
+paper.addEventListener("pointermove",e => {
+  if (!drag) return;
+  const dx = e.clientX-drag.x, dy = e.clientY-drag.y;
+  if (!dragged && Math.hypot(dx,dy) < 5) return;
+  dragged = true;
+  paper.setPointerCapture(e.pointerId);
+  const bound = (v,a,l) => Math.min(a + l*zoom - l, Math.max(a, v));
+  pan.x = bound(drag.view.x - dx/drag.scale, frame.x, pan.w);
+  pan.y = bound(drag.view.y - dy/drag.scale, frame.y, pan.h);
+  view();
+});
+for (const name of ["pointerup","pointercancel","lostpointercapture"]) paper.addEventListener(name,() => drag = null);
+function describe(){
+  const nodes = roomNodes();
+  for (const el of nodes) {
+    el.classList.toggle("chosen",el.dataset.room === selected);
+    el.setAttribute("tabindex",!unit.value || unit.value === el.dataset.unit ? "0" : "-1");
+  }
+  const room = nodes.find(el => el.dataset.room === selected);
+  const parts = [];
+  if (original) parts.push("Before");
+  if (address) parts.push(address);
+  if (unit.value) parts.push(label(unit.value));
+  if (room) {
+    const r = boxOf(room);
+    parts.push(room.dataset.label, r.w.toFixed(2) + " × " + r.h.toFixed(2) + " m", room.dataset.area + " m²");
+  } else if (unit.value) {
+    const area = nodes.filter(el => el.dataset.unit === unit.value).reduce((a,el) => a + Number(el.dataset.area),0);
+    parts.push(area.toFixed(1) + " m²");
+  } else if (!drawing) parts.push("Select a building");
+  else parts.push(unit.hidden ? "Select a room" : "Select an apartment");
+  $("readout").textContent = parts.join("   ·   ");
+  resetCopy();
+}
+function resetCopy(){
+  $("manual").hidden = true;
+  $("copy").textContent = "Copy request";
+  $("copy").disabled = !$("note").value.trim();
+}
+$("copy").onclick = async () => {
+  const detail = [data.name, address, unit.value, selected].filter(Boolean).join(" / ");
+  const context = original ? " I am looking at the previous sketch." : "";
+  const request = "Use Plan Studio to revise " + detail + "." + context + " " + $("note").value.trim() +
+    " Keep unrelated geometry unchanged and show the revised sketch.";
+  try {
+    await navigator.clipboard.writeText(request);
+    $("copy").textContent = "Copied";
+  } catch {
+    $("manual").hidden = false;
+    $("manual").value = request;
+    $("manual").focus();
+    $("manual").select();
+  }
+};
+$("note").oninput = resetCopy;
+building.onchange = () => openBlock(building.value);
+floor.onchange = () => openFloor();
+unit.onchange = () => {selected=""; fit();};
+$("fit").onclick = () => { selected="";unit.value="";fit(); };
+$("in").onclick = () => magnify(1.6);
+$("out").onclick = () => magnify(.625);
+$("fittings").onclick = () => {
+  const hidden = svg.classList.toggle("clean");
+  $("fittings").setAttribute("aria-pressed", String(!hidden));
+};
+$("compare").onclick = () => { original = !original;show(unit.value); };
+const [id,level] = (data.level || "").split("/");
+const start = blocks.find(b => b.id === id);
+const home = start && data.drawings[start.levels[Number(level)-1]].focus;
+openBlock(id,Number(level) || 1,home);
+</script>
+</body>
+</html>

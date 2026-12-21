@@ -50,14 +50,10 @@
   // keyed by variant id. Any subsequent edit invalidates that entry.
   editValidations: {},
   selection: null,
-  syncing: false,
-  // Local AI brief parsing (Codex CLI on this machine). Detected at boot via
-  // /api/prompt/status; the heuristic parser remains the guaranteed fallback.
-  aiBrief: { available: false }
+  syncing: false
 };
 
 const draftKey = "floor-engine-web-draft-v2";
-const aiAssistKey = "floor-engine-web-ai-assist";
 // Bumped whenever the manual-edit math changes shape. Restored drafts carrying
 // edits from an older engine of this editor are discarded rather than replayed:
 // overrides committed under retired math (pre span-absorption, pre explicit
@@ -84,13 +80,22 @@ const els = {
   setupReview: document.getElementById("setupReview"),
   projectName: document.getElementById("projectName"),
   aiAssistRow: document.getElementById("aiAssistRow"),
-  aiAssistToggle: document.getElementById("aiAssistToggle"),
-  aiAssistLabel: document.getElementById("aiAssistLabel"),
+  aiProviderSelect: document.getElementById("aiProviderSelect"),
   promptGenerateBtn: document.getElementById("promptGenerateBtn"),
   promptUnderstood: document.getElementById("promptUnderstood"),
   floorWidth: document.getElementById("floorWidth"),
   floorDepth: document.getElementById("floorDepth"),
   layoutModeSelect: document.getElementById("layoutModeSelect"),
+  apartmentProgram: document.getElementById("apartmentProgram"),
+  bedroomCount: document.getElementById("bedroomCount"),
+  bathroomCount: document.getElementById("bathroomCount"),
+  livingSide: document.getElementById("livingSide"),
+  entrySide: document.getElementById("entrySide"),
+  openKitchen: document.getElementById("openKitchen"),
+  ensuite: document.getElementById("ensuite"),
+  guestWc: document.getElementById("guestWc"),
+  compactHall: document.getElementById("compactHall"),
+  otherRooms: Array.from(document.querySelectorAll("[data-room-count]")),
   coreX: document.getElementById("coreX"),
   coreY: document.getElementById("coreY"),
   coreWidth: document.getElementById("coreWidth"),
@@ -202,20 +207,21 @@ async function init() {
 function bindEvents() {
   els.loadSampleBtn.addEventListener("click", () => loadSelectedSample(true));
   els.validateBtn.addEventListener("click", () => runEngine(true));
-  els.generateBtn.addEventListener("click", () => runEngine(false));
+  els.generateBtn.addEventListener("click", () => {
+    if (pendingBrief()) { els.promptGenerateBtn.click(); }
+    else { runEngine(false); }
+  });
   els.openInputBtn.addEventListener("click", () => els.inputFile.click());
+  document.getElementById("openProjectBtn").addEventListener("click", () => els.inputFile.click());
+  document.getElementById("saveProjectBtn").addEventListener("click", saveStudioProject);
   els.applyJsonBtn.addEventListener("click", applyJsonFromEditor);
   els.inputFile.addEventListener("change", openInputFile);
+  document.getElementById("recoverProjectBtn").addEventListener("click", recoverStudioProject);
   els.setupForm.addEventListener("input", handleSetupInput);
   els.setupForm.addEventListener("change", handleSetupInput);
   els.setupForm.addEventListener("click", handleStepperClick);
   if (els.promptGenerateBtn) {
     els.promptGenerateBtn.addEventListener("click", () => generateFromPrompt());
-  }
-  if (els.aiAssistToggle) {
-    els.aiAssistToggle.addEventListener("change", () => {
-      try { localStorage.setItem(aiAssistKey, els.aiAssistToggle.checked ? "on" : "off"); } catch (error) { /* private mode */ }
-    });
   }
   els.formatBtn.addEventListener("click", formatInput);
   els.downloadInputBtn.addEventListener("click", () => downloadText("floor-plan-input.json", els.inputEditor.value));
@@ -276,6 +282,7 @@ function bindEvents() {
   els.variantSelect.addEventListener("change", () => {
     cancelPlanPointerEdit();
     state.selectedVariantId = els.variantSelect.value;
+    saveDraft();
     state.zoom = 1;
     state.panX = 0;
     state.panY = 0;
@@ -342,8 +349,8 @@ async function loadSamples() {
   els.sampleSelect.innerHTML = samples
     .map((sample) => `<option value="${escapeHtml(sample.name)}">${escapeHtml(titleCase(sample.name))}</option>`)
     .join("");
-  if (samples.some((sample) => sample.name === "rectangular-core")) {
-    els.sampleSelect.value = "rectangular-core";
+  if (samples.some((sample) => sample.name === "apartment-120")) {
+    els.sampleSelect.value = "apartment-120";
   }
 }
 
@@ -351,6 +358,13 @@ async function loadSelectedSample(autoRun) {
   const name = els.sampleSelect.value || "rectangular-core";
   const sample = await fetchJson(`/api/samples/${encodeURIComponent(name)}`);
   setInput(sample);
+  state.brief = name === "apartment-120"
+    ? "120 m² apartment with three bedrooms, two bathrooms, open kitchen, south-facing living room and minimal hall space. Five alternatives."
+    : "";
+  state.appliedBrief = state.brief;
+  els.projectName.value = state.brief;
+  renderPromptUnderstood(null, "");
+  reportBriefProblem("");
   setStatus(`Loaded ${titleCase(name)}`);
   saveDraft();
   if (autoRun) {
@@ -372,8 +386,10 @@ function restoreDraft() {
       state.geometryEdits = draft.geometryEdits;
       state.editsSignature = typeof draft.editsSignature === "string" ? draft.editsSignature : "";
     }
+    state.draftSelection = typeof draft.selectedVariantId === "string" ? draft.selectedVariantId : "";
     if (typeof draft.brief === "string") {
       state.brief = draft.brief;
+      state.appliedBrief = typeof draft.appliedBrief === "string" ? draft.appliedBrief : draft.brief;
       els.projectName.value = draft.brief;
     }
     if (draft.sampleName && state.samples.some((sample) => sample.name === draft.sampleName)) {
@@ -395,7 +411,9 @@ function saveDraft() {
       // the next reload.
       inputJson: JSON.stringify(state.input || {}),
       sampleName: els.sampleSelect.value,
+      selectedVariantId: state.selectedVariantId || state.draftSelection || "",
       brief: state.brief,
+      appliedBrief: state.appliedBrief,
       // Manual room/wall edits ride along: variant ids are deterministic for a
       // given input+seed, so overrides re-apply cleanly after a reload.
       geometryEdits: state.geometryEdits,
@@ -413,6 +431,8 @@ function setInput(input, options = {}) {
   cancelFormEditTransaction();
   state.input = ensureInputShape(clone(input));
   state.brief = (state.input.project && state.input.project.name) || "";
+  state.appliedBrief = state.brief;
+  state.recovery = null;
   state.inputRevision += 1;
   state.runSerial += 1;
   state.inputDirty = false;
@@ -424,8 +444,11 @@ function setInput(input, options = {}) {
   state.undoStack = [];
   state.redoStack = [];
   state.geometryEdits = {};
+  state.draftSelection = "";
   state.editValidations = {};
   state.editsSignature = "";
+  reportBriefProblem("");
+  renderPromptUnderstood(null, "");
   state.editReadout = state.editMode ? editSummary(state.input) : "";
   if (!options.preserveResponse) {
     state.response = null;
@@ -439,21 +462,32 @@ function setInput(input, options = {}) {
   renderAll();
 }
 
+function pendingBrief() {
+  return Boolean(state.brief && state.brief !== state.appliedBrief);
+}
+
+function refreshGenerateAction() {
+  els.generateBtn.textContent = pendingBrief() ? "Apply brief" : "Generate plans";
+}
+
 function handleSetupInput(event) {
-  if (state.syncing) {
+  if (state.syncing || (event && event.target === els.layoutModeSelect && els.layoutModeSelect.disabled)) {
     return;
   }
 
   // Prompt-area controls are not live generation inputs. The brief (and the
-  // blur fired by clicking "Generate from prompt") and the AI toggle must
+  // blur fired by clicking "Generate from prompt") and the reader must
   // never arm the auto-generate pipeline: a stale run
   // with the old settings would land mid-AI-parse, re-render the old plan and
   // bury the prompt's result. The button is the prompt's only trigger.
-  if (event && event.target === els.aiAssistToggle) {
+  if (event && event.target === els.aiProviderSelect) {
     return;
   }
   if (event && els.projectName && event.target === els.projectName) {
     state.brief = els.projectName.value.trim();
+    refreshGenerateAction();
+    renderPromptUnderstood(null, "");
+    reportBriefProblem("");
     saveDraft();
     return;
   }
@@ -463,7 +497,22 @@ function handleSetupInput(event) {
   // user input — programmatic form sync sets state.syncing and returns above.)
   beginFormEditTransaction(event);
   state.redoStack = [];
-  syncInputFromForm();
+  if (event && event.target === els.layoutModeSelect && els.layoutModeSelect.value !== state.input.generationSettings.layoutMode) {
+    const nextMode = els.layoutModeSelect.value;
+    if (nextMode === "single_dwelling" || isDwellingInput(state.input)) {
+      // Changing scales needs a valid envelope and program, not a 42 m wide apartment or a leftover core.
+      switchLayout(nextMode);
+      return;
+    }
+  }
+  if (event?.target === els.variantInput) {
+    // Alternative count is independent of every geometric input, including
+    // unrounded coordinates and settings not represented by this form.
+    const settings = state.input.generationSettings;
+    settings.variantCount = clamp(Math.trunc(readNumber(els.variantInput, settings.variantCount)), 1, 20);
+  } else {
+    syncInputFromForm();
+  }
   if (event && event.target === els.layoutModeSelect) {
     const mode = els.layoutModeSelect.value;
     const unitMixFieldset = document.getElementById("unitMixFieldset");
@@ -482,6 +531,25 @@ function handleSetupInput(event) {
   }
 }
 
+async function switchLayout(mode) {
+  clearAutoGenerate();
+  const before = currentStudioProject();
+  const previous = state.input.generationSettings.layoutMode || "multi_unit";
+  if (before) { layoutDrafts.set(previous, clone(before)); }
+  const name = mode === "single_dwelling" ? "apartment-120" : mode === "staedtebau_v2" ? "staedtebau-v2" : "rectangular-core";
+  els.sampleSelect.value = name;
+  els.layoutModeSelect.disabled = true;
+  try {
+    if (layoutDrafts.has(mode)) { await openStudioProject(layoutDrafts.get(mode)); }
+    else { await loadSelectedSample(true); }
+  } catch (error) {
+    syncFormFromInput(state.input);
+    setStatus(error.message);
+  } finally {
+    els.layoutModeSelect.disabled = false;
+  }
+}
+
 function handleStepperClick(event) {
   const button = event.target.closest ? event.target.closest(".stepper [data-step]") : null;
   if (!button) {
@@ -495,7 +563,7 @@ function handleStepperClick(event) {
 
   event.preventDefault();
   const direction = Number(button.dataset.step) || 0;
-  const stepAmount = Number(input.step) || 1;
+  const stepAmount = input.step === "any" ? 0.5 : Number(input.step) || 1;
   const min = input.min === "" ? Number.NEGATIVE_INFINITY : Number(input.min);
   const max = input.max === "" ? Number.POSITIVE_INFINITY : Number(input.max);
   const current = Number(input.value);
@@ -515,7 +583,7 @@ function syncFormFromInput(input) {
     const project = input.project || {};
     const staedtebau = input.staedtebau || {};
 
-    els.projectName.value = (typeof state.brief === "string" && state.brief.length) ? state.brief : (project.name || "");
+    els.projectName.value = typeof state.brief === "string" ? state.brief : project.name || "";
     els.floorWidth.value = fieldNumber(floorBounds ? floorBounds.width : 42);
     els.floorDepth.value = fieldNumber(floorBounds ? floorBounds.height : 22);
     // A dwelling has no building core and no unit mix: hiding those sections
@@ -523,10 +591,24 @@ function syncFormFromInput(input) {
     const dwellingDocument = isDwellingInput(input);
     const staedtebauDocument = isStaedtebauInput(input);
     els.layoutModeSelect.value = settings.layoutMode || "multi_unit";
+    els.apartmentProgram.hidden = !dwellingDocument;
+    document.getElementById("circulationWidthLabel").textContent = dwellingDocument ? "Hall width m" : "Corridor m";
+    const program = input.program.dwelling || {};
+    const target = input.program.targetUnitTypes[0] || {};
+    const inferred = Object.keys(dwellingPresets).find((key) => dwellingPresets[key].type === target.type);
+    els.bedroomCount.value = program.bedrooms >= 0 ? program.bedrooms : inferred || 1;
+    els.bathroomCount.value = program.bathrooms || 1;
+    els.entrySide.value = program.entrySide || "auto";
+    els.livingSide.value = program.livingSide || "auto";
+    els.openKitchen.checked = Boolean(program.openKitchen);
+    els.ensuite.checked = Boolean(program.ensuite);
+    els.guestWc.checked = Boolean(program.guestWc);
+    els.compactHall.checked = Boolean(program.compactHall);
+    els.otherRooms.forEach((field) => { field.value = program[field.dataset.roomCount] || field.min; });
     const coreFieldset = document.getElementById("coreFieldset");
-    if (coreFieldset) { coreFieldset.hidden = dwellingDocument; }
+    if (coreFieldset) { coreFieldset.hidden = dwellingDocument || hasFixedSchedule(input); }
     const unitMixFieldset = document.getElementById("unitMixFieldset");
-    if (unitMixFieldset) { unitMixFieldset.hidden = dwellingDocument || staedtebauDocument; }
+    if (unitMixFieldset) { unitMixFieldset.hidden = dwellingDocument || staedtebauDocument || hasFixedSchedule(input); }
     if (els.staedtebauFieldset) { els.staedtebauFieldset.hidden = !staedtebauDocument; }
     if (els.rulesFieldset) { els.rulesFieldset.hidden = staedtebauDocument; }
     els.coreX.value = fieldNumber(coreBounds ? coreBounds.minX : 18);
@@ -539,6 +621,10 @@ function syncFormFromInput(input) {
     els.strictnessInput.value = settings.strictness || "balanced";
     els.daylightBedrooms.checked = rules.requireDaylightForBedrooms !== false;
     els.daylightLiving.checked = rules.requireDaylightForLiving !== false;
+    els.daylightLiving.closest(".pref-list").hidden = dwellingDocument;
+    for (const field of [els.corridorSpine, els.driftToMargin, els.usePortfolioPriors]) {
+      field.closest("label").hidden = dwellingDocument;
+    }
     // Experimental passes default OFF: a strict === true leaves the control
     // unchecked unless a loaded input explicitly opted in.
     els.corridorSpine.checked = rules.corridorSpine === true;
@@ -589,37 +675,59 @@ function setOptInFlag(target, key, enabled) {
   }
 }
 
-function syncInputFromForm() {
+function hasFixedSchedule(input) {
+  return input?.generationSettings?.layoutMode === "multi_unit" && input.access?.corridorCenterlines?.length > 0 &&
+    input.program?.targetUnitTypes?.some(t => t.targetCount > 0);
+}
+
+function syncInputFromForm(fromBrief = false) {
   const input = ensureInputShape(state.input || {});
   const floorBounds = boundsOfPoints(input.floorplate.outer.points) || { minX: 0, minY: 0, width: 42, height: 22 };
   const selectedMode = els.layoutModeSelect.value || input.generationSettings.layoutMode || "multi_unit";
   input.generationSettings.layoutMode = selectedMode;
   const dwellingMode = isDwellingInput(input);
   const staedtebauMode = isStaedtebauInput(input);
+  const scheduled = hasFixedSchedule(input);
   // Typed values respect the same envelope the steppers and canvas drags
   // enforce — a hand-entered "5" must not slip a 5 m floorplate past the form.
   // A single dwelling is legitimately small, so its floor allows 4 m.
-  const width = clamp(readPositive(els.floorWidth, floorBounds.width), dwellingMode ? 4 : 8, 300);
-  const depth = clamp(readPositive(els.floorDepth, floorBounds.height), dwellingMode ? 4 : 8, 300);
+  const span = (el, size) => scheduled && el.value === fieldNumber(size) ? size :
+    clamp(readPositive(el, size), dwellingMode ? 4 : 8, scheduled ? Math.max(300, size) : 300);
+  const width = span(els.floorWidth, floorBounds.width);
+  const depth = span(els.floorDepth, floorBounds.height);
   const scaleX = floorBounds.width > 0 ? width / floorBounds.width : 1;
   const scaleY = floorBounds.height > 0 ? depth / floorBounds.height : 1;
 
   const briefText = els.projectName.value.trim();
   state.brief = briefText;
-  input.project.name = projectNameFromBrief(briefText);
-  input.project.id = slugify(input.project.name);
+  if (fromBrief) {
+    input.project.name = projectNameFromBrief(briefText);
+    input.project.id = slugify(input.project.name);
+    state.appliedBrief = briefText;
+  }
   input.project.seed = Math.trunc(readNumber(els.seedInput, input.project.seed || 1));
   input.project.units = input.project.units || "m";
   input.project.tolerance = Number.isFinite(Number(input.project.tolerance)) ? input.project.tolerance : 0.01;
 
   input.floorplate.outer.id = input.floorplate.outer.id || "floorplate-01";
-  input.floorplate.outer.points = scalePointsToBox(input.floorplate.outer.points, floorBounds, width, depth);
+  // Keep the survey origin when scaling a dwelling or a scheduled floor.
+  const keepOrigin = dwellingMode || scheduled;
+  const scalePoint = (point) => {
+    if (keepOrigin && scaleX === 1 && scaleY === 1) { return point; }
+    return {
+      x: round((point.x - floorBounds.minX) * scaleX + (keepOrigin ? floorBounds.minX : 0)),
+      y: round((point.y - floorBounds.minY) * scaleY + (keepOrigin ? floorBounds.minY : 0))
+    };
+  };
+  input.floorplate.outer.points = input.floorplate.outer.points?.length
+    ? input.floorplate.outer.points.map(scalePoint) : rectPoints(0, 0, width, depth);
+  for (const segment of input.facade?.segments || []) {
+    segment.start = scalePoint(segment.start);
+    segment.end = scalePoint(segment.end);
+  }
   input.floorplate.holes = (input.floorplate.holes || []).map((hole) => ({
     ...hole,
-    points: (hole.points || []).map((point) => ({
-      x: round((point.x - floorBounds.minX) * scaleX),
-      y: round((point.y - floorBounds.minY) * scaleY)
-    }))
+    points: (hole.points || []).map(scalePoint)
   }));
   rescaleCoreFields(input, floorBounds, scaleX, scaleY);
 
@@ -633,7 +741,7 @@ function syncInputFromForm() {
   input.rules.requireDaylightForLiving = els.daylightLiving.checked;
   // Snap unit bays and room partitions to a 0.6 m planning grid so apartments
   // read as a regular bay rhythm instead of arbitrary widths (0 disables it).
-  input.rules.gridModule = input.rules.gridModule || 0.6;
+  if (!scheduled) { input.rules.gridModule = input.rules.gridModule || 0.6; }
   // Grow rooms best-effort toward furniture-fit minimum dimensions (German
   // Neufert / DIN); on by default in the studio, set false to opt out.
   input.rules.applyFurnitureMinimums = input.rules.applyFurnitureMinimums !== false;
@@ -643,7 +751,7 @@ function syncInputFromForm() {
   input.generationSettings.timeLimitMilliseconds = input.generationSettings.timeLimitMilliseconds || 1000;
   input.generationSettings.weightedVariation = input.generationSettings.weightedVariation !== false;
   input.generationSettings.scoringWeights = input.generationSettings.scoringWeights || defaultScoringWeights();
-  input.staedtebau = {
+  if (!scheduled) input.staedtebau = {
     ...(input.staedtebau || {}),
     facadeGrid: clamp(readPositive(els.facadeGrid, 1.25), 0.25, 10),
     facadeThickness: clamp(readPositive(els.facadeThickness, 0.4), 0.05, 5),
@@ -666,12 +774,43 @@ function syncInputFromForm() {
   if (dwellingMode) {
     // A dwelling has no building core and ignores the unit-mix rows: the plate
     // IS the single unit, and its type lives in program.targetUnitTypes already.
-    input.fixedElements = [];
-    input.access.entryPoints = [{ x: round(width / 2), y: 0 }];
-    input.access.verticalCoreAccess = [];
+    const program = input.program.dwelling || {};
+    if (els.entrySide.value !== (program.entrySide || "auto")) { input.access.entryPoints = []; }
+    const bedrooms = clamp(Math.trunc(readNumber(els.bedroomCount, program.bedrooms || 0)), 0, 4);
+    input.program.dwelling = {
+      ...program, connectedPlan: true, bedrooms,
+      bathrooms: clamp(Math.trunc(readNumber(els.bathroomCount, 1)), 1, 4),
+      entrySide: els.entrySide.value, livingSide: els.livingSide.value,
+      ensuite: els.ensuite.checked, guestWc: els.guestWc.checked,
+      openKitchen: els.openKitchen.checked, compactHall: els.compactHall.checked
+    };
+    els.otherRooms.forEach((field) => {
+      const min = Number(field.min);
+      input.program.dwelling[field.dataset.roomCount] = clamp(Math.trunc(readNumber(field, min)), min, Number(field.max));
+    });
+    if (program.bedrooms !== bedrooms || input.program.targetUnitTypes.length !== 1) {
+      const preset = dwellingPresets[bedrooms];
+      input.program.targetUnitTypes = [{
+        type: preset.type, targetCount: 1, targetRatio: 1, minArea: preset.minArea, maxArea: preset.maxArea
+      }];
+    }
+    input.access.entryPoints = (input.access.entryPoints || []).map(scalePoint);
     input.access.corridorStartPoints = input.access.corridorStartPoints || [];
     input.access.corridorEndPoints = input.access.corridorEndPoints || [];
     input.access.corridorCenterlines = input.access.corridorCenterlines || [];
+  } else if (scheduled) {
+    // The single-core and percentage controls cannot represent these floors.
+    // Keep every core, entry, corridor and count from the agent's schedule.
+    if (scaleX !== 1 || scaleY !== 1) {
+      for (const element of input.fixedElements) element.polygon.points = element.polygon.points.map(scalePoint);
+      for (const key of ["verticalCoreAccess", "entryPoints", "corridorStartPoints", "corridorEndPoints"]) {
+        input.access[key] = (input.access[key] || []).map(scalePoint);
+      }
+      for (const path of input.access.corridorCenterlines) {
+        path.start = scalePoint(path.start);
+        path.end = scalePoint(path.end);
+      }
+    }
   } else {
     applyCoreFromForm(input, width, depth);
     if (!staedtebauMode) {
@@ -792,7 +931,51 @@ function readStaedtebauTypesFromForm() {
 // letters get breathing room, common compound words split, punctuation calms.
 function normalizePromptText(text) {
   return ` ${String(text || "").toLowerCase()} `
-    .replace(/[,;:!?]/g, " ")
+    .replace(/(\d),(\d{3})(?=\s*(?:sq\.?\s*ft|ft²|sf\b|square\s*feet))/g, "$1$2")
+    .replace(/(\d),(\d)/g, "$1.$2")
+    .replace(/\b(\d+(?:\.\d+)?)\s*(?:ft\.?|feet|['′])?\s*(?:x|by|×)\s*(\d+(?:\.\d+)?)\s*(?:ft\.?|feet|['′])/g,
+      (_, w, d) => round(Number(w) * 0.3048) + " x " + round(Number(d) * 0.3048) + " m ")
+    .replace(/\b(\d+(?:\.\d+)?)\s*(?:ft\.?|feet|['′])(?=\s*(?:wide|deep|width|depth|frontage))/g, (_, ft) => round(Number(ft) * 0.3048) + " m ")
+    .replace(/[,;:!?]/g, " ; ")
+    .replace(/\b(one|two|three|four|five|six|seven|eight|nine|ten)\b/g, (word) =>
+      String(["", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"].indexOf(word)))
+    .replace(/(\d)\s*m(?:²|2\b)/g, "$1 sqm")
+    .replace(/(\d+(?:\.\d+)?)\s*(?:sq\.?\s*ft\.?|ft²|ft2\b|sf\b|square\s*feet)/g, (_, ft) => round(Number(ft) * 0.09290304) + " sqm")
+    .replace(/\b(wohnung|eigentumswohnung)\b/g, "apartment")
+    .replace(/\bwohnungen\b/g, "apartments")
+    .replace(/\bschlafzimmern?\b/g, "bedrooms")
+    .replace(/\bba\b/g, "bath")
+    .replace(/(\d)\s*ba\b/g, "$1 bath")
+    .replace(/\b(\d+)\s*[- ]room\s*[- ]?(apartment|flat)\b/g, "$1 rooms apartment")
+    .replace(/\b(?:bad am schlafzimmer|bad en suite)\b/g, "ensuite bathroom")
+    .replace(/\b(bädern?|badezimmern?|bad)\b/g, "bathrooms")
+    .replace(/\bwohnzimmer\b/g, "living room")
+    .replace(/offene[rns]?\s+küche/g, "open kitchen")
+    .replace(/küchen?/g, "kitchen")
+    .replace(/\b(balkon|balkone)\b/g, "balcony")
+    .replace(/\b(arbeitszimmer|büro)\b/g, "study")
+    .replace(/\b(eingang|eingangstür)\b/g, "entrance")
+    .replace(/\b(varianten|alternativen|entwürfe)\b/g, "alternatives")
+    .replace(/\b(zwei|drei|vier|fünf|sechs|sieben|acht|neun|zehn)\b/g, (word) =>
+      ({ zwei: 2, drei: 3, vier: 4, fünf: 5, sechs: 6, sieben: 7, acht: 8, neun: 9, zehn: 10 })[word])
+    .replace(/\b(süd|nord|ost|west)(en)?\b/g, (word, side) => ({ süd: "south", nord: "north", ost: "east", west: "west" })[side])
+    .replace(/\b(?:qm|quadratmeter)\b/g, "sqm")
+    .replace(/\b(\d+)\s*[- ]?\s*zimmer\s*[- ]?\s*apartment\b/g, "$1 rooms apartment")
+    .replace(/\b(ohne|kein(?:en|e)?)\b/g, "without")
+    .replace(/\b(kein(?:en|e)?|no|without)\s+(?:a |an |any )?(balcon(?:y|ies)|terrace|study|store|utility|pooja|dining room)\b/g, "")
+    .replace(/\b(?:not open|no open|without (?:an )?open|closed|separate)\s+kitchen\b/g, "closed kitchen")
+    .replace(/(\d)[-‐‑– ]+(bed(?:room)?s?|bath(?:room)?s?|bhk|br|ba)\b/g, "$1 $2")
+    .replace(/\b(\d+)\s+(?:full|vollwertige)\s+(bath(?:room)?s?)\b/g, "$1 $2")
+    .replace(/\b(\d+)\.5\s*(?:bath(?:room)?s?|ba)\b/g, "$1 baths and guestwc")
+    .replace(/\b(?:gäst[e]?[- ]?wc|guest[- ]?(?:wc|toilet)|powder room|half[- ]bath(?:room)?)\b/g, "guestwc")
+    .replace(/\ben[- ]?suite\b/g, "ensuite")
+    .replace(/\battached\s+(?=bath)/g, "ensuite ")
+    .replace(/\b(?:1 |a |an )?ensuite(?: bathroom)?\s*(?:;|and|plus)\s*(?:1 |a )?(?:shared|common|family) bathroom\b/g, "2 bathrooms including 1 ensuite")
+    .replace(/\b(?:1 |a )?(?:shared|common|family) bathroom\s*(?:;|and|plus)\s*(?:1 |a |an )?ensuite\b/g, "2 bathrooms including 1 ensuite")
+    .replace(/\b(?:no|without)\s+(?:a |an |any )?(guestwc|ensuite)\b/g, "")
+    .replace(/\b(?:home )?office\b/g, "study")
+    .replace(/\b(\d+)\s+(?:and|&)\s+(\d+)\s+(bed(?:room)?s?|bhk)\b/g, "$1 $3 and $2 $3")
+    .replace(/\b(?:in|within) (?:a |an |the )?(?:residential |apartment )?building\b/g, "")
     // "a1bhk" -> "a 1bhk" -> "a 1 bhk"; "40x22" -> "40 x 22" (the dims regex
     // tolerates both, and bhk/bed tokens need the boundary to exist at all).
     .replace(/(\d)([a-z])/g, "$1 $2")
@@ -828,7 +1011,7 @@ function parsePrompt(text) {
   if (/\bstudios?\b/.test(t) || /\b(?:1|one)\s*rk\b/.test(t)) { types.push("studio"); }
   if (wantsNumber("1|one|single") || /\bone[\s-]?bed\b/.test(t)) { types.push("one_bed"); }
   if (wantsNumber("2|two|double") || /\btwo[\s-]?bed\b/.test(t)) { types.push("two_bed"); }
-  if (wantsNumber("3|three|3\\.5|4|four|5|five")) { types.push("two_bed"); }
+  const largerUnit = /\b(?:[3-9]|\d{2,})\s*(?:bed(?:room)?|bhk|br)s?\b/.test(t);
   const mixTypes = [...new Set(types)];
   if (mixTypes.length) {
     intent.mix = {};
@@ -844,7 +1027,7 @@ function parsePrompt(text) {
   // building words keep the multi-unit pipeline.
   const wantsRoomKitchen = /\b(?:\d+|one)\s*rk\b/.test(t) || /\broom\s*(?:\+|and|&)?\s*kitchen\b/.test(t);
   const dwellingPlural = /\b(?:apartments|flats|homes|houses|units|residences|dwellings|studios)\b/.test(t);
-  const buildingWords = /\b(?:building|block|tower|plate|complex|development|housing|corridor|core|mix|floors?)\b/.test(t);
+  const buildingWords = /\b(?:building|block|tower|complex|development|housing|core|mix|floors|multi[- ]?unit|floor ?plate)\b/.test(t);
   const singularDwelling =
     /\b(?:an?|one|single|my|this)\s+(?:\d+\s*)?(?:bhk|rk|bed(?:room)?s?)?\s*(?:apartment|flat|home|house|unit|dwelling)\b/.test(t);
   // Interior-room features ("2 bathrooms", "a pooja room", "a balcony") next to a
@@ -855,35 +1038,66 @@ function parsePrompt(text) {
   const wantsInteriorRooms =
     /\b(?:bath(?:room)?s?|toilets?|washrooms?|wcs?|kitchens?|kitchenettes?|pooja|puja|prayer\s*room|mandir)\b/.test(t)
     || /\b(?:stud(?:y|ies)|living|lounges?|drawing|dinings?|stores?|utility|laundry|balcon(?:y|ies)|terraces?)\b/.test(t);
-  const dwellingProgram = hasBedCount && wantsInteriorRooms;
+  const dwellingProgram = (hasBedCount && wantsInteriorRooms) || /\b(?:apartment|flat|dwelling|house|bhk|studio)\b/.test(t)
+    || (hasBedCount && mixTypes.length <= 1) || /\bhome\b/.test(t);
   if (wantsRoomKitchen || ((singularDwelling || dwellingProgram) && !dwellingPlural && !buildingWords)) {
     intent.dwelling = "single";
+    delete intent.mix;
+    intent.understood.length = 0;
+    const directions = "(north|east|south|west)";
+    const faces = (target) => {
+      const after = new RegExp(`\\b${target}\\s+(?:(?:faces?|facing|to|on|at|nach|im|von|from|towards)\\s+)?(?:the\\s+)?${directions}\\b`);
+      const before = new RegExp(`\\b${directions}(?:[ -]facing)?\\s+${target}\\b`);
+      const match = t.match(before) || t.match(after);
+      return match ? match[1] : "auto";
+    };
+    intent.ensuite = /\bensuite\b/.test(t);
+    intent.guestWc = /\bguestwc\b/.test(t);
+    intent.entrySide = faces("(?:entry|entrance|front door)");
+    intent.livingSide = faces("(?:living(?: room| area)?|lounge)");
+    intent.openKitchen = /\bopen(?:[ -]plan)?\s+(?:kitchen|living(?:[ -]kitchen)?)\b/.test(t) && !/\bclosed kitchen\b/.test(t);
+    intent.compactHall = /\b(?:minimum|minimal|compact|short|little|minimi[sz]e)\b.{0,24}\b(?:hall|hallway|corridor|circulation)\b/.test(t);
     const wordToNumber = { one: 1, single: 1, two: 2, double: 2, three: 3, four: 4 };
     let bedrooms = wantsRoomKitchen || /\bstudio\b/.test(t) ? 0 : 1;
     const bedCount = t.match(/\b(\d+|one|two|three|four|single|double)\s*(?:bhk|bed(?:room)?s?|br)\b/);
+    const totalRooms = t.match(/\b(\d+)\s+rooms apartment\b/);
+    if (totalRooms && !bedCount) {
+      bedrooms = Math.max(0, Number(totalRooms[1]) - 1);
+      note("Room count includes the living room");
+    }
     if (bedCount) {
       const n = wordToNumber[bedCount[1]] !== undefined ? wordToNumber[bedCount[1]] : Number(bedCount[1]);
-      if (Number.isFinite(n)) { bedrooms = clamp(Math.trunc(n), 0, 4); }
+      if (Number.isFinite(n)) { bedrooms = Math.trunc(n); }
     }
     intent.bedrooms = bedrooms;
     note(bedrooms === 0 ? "single dwelling · 1 room + kitchen" : `single dwelling · ${bedrooms} bedroom${bedrooms > 1 ? "s" : ""}`);
+
+    if (intent.entrySide !== "auto") { note(intent.entrySide + " entrance"); }
+    if (intent.livingSide !== "auto") { note("living faces " + intent.livingSide); }
+    if (intent.openKitchen) { note("open kitchen"); }
+    if (intent.compactHall) { note("compact hall"); }
 
     // Room program extras: an explicit count ("2 bathrooms") or, when a room is
     // simply named ("with a study and a pooja room"), one of it. These only
     // shape a single dwelling — the engine partitions the plate around them.
     const wordToCount = { a: 1, an: 1, one: 1, single: 1, two: 2, double: 2, three: 3, four: 4 };
     const countOf = (words) => {
-      const counted = t.match(new RegExp(`\\b(\\d+|a|an|one|single|two|double|three|four)\\s+(?:${words})\\b`));
+      const counted = t.match(new RegExp(`\\b(\\d+|a|an|one|single|two|double|three|four)\\s+(?:open |closed )?(?:${words})\\b`));
       if (counted) {
         const n = wordToCount[counted[1]] !== undefined ? wordToCount[counted[1]] : Number(counted[1]);
-        if (Number.isFinite(n)) { return clamp(Math.trunc(n), 1, 4); }
+        if (Number.isFinite(n)) { return Math.trunc(n); }
       }
       return new RegExp(`\\b(?:${words})\\b`).test(t) ? 1 : 0;
     };
-    const bathrooms = countOf("bath(?:room)?s?|toilets?|washrooms?|wcs?");
+    const fullBaths = countOf("bath(?:room)?s?|washrooms?");
+    const toilets = countOf("toilets?|wcs?");
+    if (fullBaths && toilets) { intent.guestWc = true; }
+    const bathrooms = fullBaths || toilets || (intent.ensuite && bedrooms > 1 ? 2 : 0);
+    if (intent.ensuite) { note("One bathroom en suite"); }
+    if (intent.guestWc) { note("Guest WC"); }
     if (bathrooms > 0) { intent.bathrooms = bathrooms; note(`${bathrooms} bathroom${bathrooms > 1 ? "s" : ""}`); }
     const kitchens = countOf("kitchens?|kitchenettes?");
-    if (kitchens > 0) { intent.kitchens = kitchens; note(`${kitchens} kitchen${kitchens > 1 ? "s" : ""}`); }
+    if (kitchens > 0) { intent.kitchens = kitchens; if (!intent.openKitchen) note(`${kitchens} kitchen${kitchens > 1 ? "s" : ""}`); }
     const study = countOf("stud(?:y|ies)|home\\s*offices?");
     if (study > 0) { intent.study = study; note(study > 1 ? `${study} studies` : "study"); }
     // A combined "living-dining" is one shared space, never a separate living or
@@ -903,6 +1117,20 @@ function parsePrompt(text) {
     if (balcony > 0) { intent.balcony = balcony; note(balcony > 1 ? `${balcony} balconies` : "balcony"); }
   }
 
+  if (intent.dwelling !== "single") {
+    if (largerUnit) {
+      intent.issue = "Building layouts support studios and one- or two-bedroom units. Choose one apartment for three or four bedrooms.";
+    }
+    const total = t.match(/\b(\d+)\s+(?:apartments|flats|homes|units|dwellings)\b/);
+    if (total) { intent.requestedUnits = Number(total[1]); note("Unit count depends on available space"); }
+  } else if (/\b(?:[2-9]|\d{2,}|multi)[ -]?(?:stor(?:y|eys?|ies)|levels?|floors?)\b/.test(t)) {
+    intent.issue = "Generate one storey at a time. Give the footprint and rooms for a single floor.";
+  } else if (/\b\d+\.\d+\s*(?:bed(?:room)?s?|bhk|br|rooms?|bath(?:room)?s?)\b/.test(t)) {
+    intent.issue = "Use whole room counts. A half bath can be entered as a guest WC.";
+  } else if (/\b(?:[2-9]|\d{2,})\s+(?:ensuites?|guestwcs?)\b/.test(t)) {
+    intent.issue = "The planner currently supports one en suite and one guest WC per apartment.";
+  }
+
   // Single-digit dimensions are real for dwellings ("a studio 7 x 5"); values
   // below 3 m are counts, not meters ("2 x 1 bed"), and are ignored.
   const wh = t.match(/(\d{1,3}(?:\.\d+)?)\s*(?:m|metres?|meters?)?\s*(?:x|by|×)\s*(\d{1,3}(?:\.\d+)?)/);
@@ -911,16 +1139,18 @@ function parsePrompt(text) {
     intent.depth = Number(wh[2]);
     note(`${round(intent.width)}×${round(intent.depth)} m plate`);
   } else {
-    const wide = t.match(/(\d{2,3}(?:\.\d+)?)\s*(?:m|metres?|meters?)?\s*(?:wide|width|frontage)/);
+    const wide = t.match(/(\d{1,3}(?:\.\d+)?)\s*(?:m|metres?|meters?)?\s*(?:wide|width|frontage)/);
     if (wide) { intent.width = Number(wide[1]); note(`${round(intent.width)} m wide`); }
-    const deep = t.match(/(\d{2,3}(?:\.\d+)?)\s*(?:m|metres?|meters?)?\s*(?:deep|depth)/);
+    const deep = t.match(/(\d{1,3}(?:\.\d+)?)\s*(?:m|metres?|meters?)?\s*(?:deep|depth)/);
     if (deep) { intent.depth = Number(deep[1]); note(`${round(intent.depth)} m deep`); }
-    const area = t.match(/(\d{3,5})\s*(?:sqm|sq\.?\s?m|m2|m²|square\s?(?:metres?|meters?))/);
-    if (area && !Number.isFinite(intent.width)) {
-      const value = Number(area[1]);
-      intent.depth = Number.isFinite(intent.depth) ? intent.depth : 22;
-      intent.width = Math.round(value / intent.depth);
-      note(`~${value} m² plate`);
+    const area = t.match(/(\d{2,5}(?:\.\d+)?)\s*(?:sqm|sq\.?\s?m|m\s*2|m²|square\s?(?:metres?|meters?))/);
+    if (area && (!Number.isFinite(intent.width) || !Number.isFinite(intent.depth))) {
+      intent.area = Number(area[1]);
+      if (intent.dwelling !== "single") {
+        intent.depth = intent.depth || 22;
+        intent.width = round(intent.area / intent.depth);
+      }
+      note(`${intent.area} m² plate`);
     }
   }
 
@@ -957,15 +1187,16 @@ function parsePrompt(text) {
     intent.minUnit = 22; note("compact units");
   }
 
-  const variants = t.match(/(\d{1,2})\s*(?:variant|option|layout|scheme|alternative)s?/);
-  if (variants) { intent.variants = clamp(Number(variants[1]), 1, 20); note(`${intent.variants} variants`); }
+  const variants = t.match(/\b(\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten)\s*(?:variant|option|layout|scheme|alternative)s?\b/);
+  if (variants) {
+    const words = ["", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"];
+    intent.variants = Number(variants[1]) || words.indexOf(variants[1]);
+    note(`${intent.variants} variants`);
+  }
 
-  // "Strict" validation rejects any unit whose achieved area drifts outside its
-  // narrow per-type window, which reliably yields zero buildable variants. So a
-  // compliance brief maps to "balanced" — it still enforces every code minimum
-  // (corridor, room, daylight, unit area) but tolerates real-world area drift.
+  // A local geometric check cannot determine regulatory compliance.
   if (/\b(?:strict|rigorous|code[\s-]?compliant|conservative|regulation|compliant)\b/.test(t)) {
-    intent.strictness = "balanced"; note("code-aware rules");
+    intent.strictness = "strict"; note("geometric checks only");
   } else if (/\b(?:relaxed|loose|exploratory|experimental|flexible)\b/.test(t)) {
     intent.strictness = "relaxed"; note("relaxed rules");
   }
@@ -987,12 +1218,33 @@ function parsePrompt(text) {
   // text, so "1 BHK near the park" and "1 BHK with big kitchens" stop landing
   // on the same scheme while the same brief stays perfectly reproducible.
   intent.seed = promptSeed(t);
+  if (intent.dwelling === "single") {
+    if (/\b(?:north|south)[ -]?(?:east|west)\b/.test(t) && /\b(?:entrance|entry|living|lounge)\b/.test(t)) {
+      intent.issue = "Choose north, east, south or west for the entrance and living room.";
+    }
+    if (intent.ensuite && !intent.bedrooms) { intent.issue = "An en suite needs a separate bedroom."; }
+    const limits = { bedrooms: 4, bathrooms: 4, kitchens: 4, livings: 3, study: 2, dining: 2, store: 2, utility: 2, pooja: 2, balcony: 4 };
+    for (const [field, max] of Object.entries(limits)) {
+      if (intent[field] > max && !intent.issue) {
+        const name = { livings: "living rooms", balcony: "balconies", study: "studies", dining: "dining rooms" }[field] || field;
+        intent.issue = `This planner supports up to ${max} ${name}. Your brief asks for ${intent[field]}.`;
+        break;
+      }
+    }
+    const statedArea = t.match(/\b(\d+(?:\.\d+)?)\s*(?:sqm|sq\.?\s?m|square\s?(?:metres?|meters?))\b/);
+    if (intent.width && intent.depth && statedArea && Math.abs(Number(statedArea[1]) - intent.width * intent.depth) > 0.1) {
+      intent.issue = `${intent.width} × ${intent.depth} m gives ${round(intent.width * intent.depth)} m². Check the conflicting area.`;
+    }
+    if (/\b(no|without|0)\s+(?:a |an |any )?(bathroom|bath|kitchen|living room)s?\b/.test(t)) {
+      intent.issue = "A connected apartment requires a bathroom, kitchen and living space.";
+    }
+  }
 
   return intent;
 }
 
 function unitTypeLabel(type) {
-  return { studio: "Studio", one_bed: "1-Bed", two_bed: "2-Bed" }[type] || type;
+  return { studio: "Studio", one_bed: "1-Bed", two_bed: "2-Bed", three_bed: "3-Bed", four_bed: "4-Bed" }[type] || type;
 }
 
 // ---------------------------------------------------------------------------
@@ -1005,7 +1257,7 @@ const dwellingPresets = {
   1: { width: 9.0, depth: 6.8, type: "one_bed", minArea: 40, maxArea: 70 },
   2: { width: 11.2, depth: 8.4, type: "two_bed", minArea: 65, maxArea: 110 },
   3: { width: 13.2, depth: 9.6, type: "three_bed", minArea: 90, maxArea: 150 },
-  4: { width: 15.0, depth: 10.5, type: "three_bed", minArea: 110, maxArea: 180 }
+  4: { width: 15.0, depth: 10.5, type: "four_bed", minArea: 110, maxArea: 180 }
 };
 
 function isDwellingInput(input) {
@@ -1029,22 +1281,27 @@ function buildSingleDwellingInput(intent) {
   const balcony = clamp(Math.trunc(Number.isFinite(intent.balcony) ? intent.balcony : 0), 0, 4);
   const preset = dwellingPresets[bedrooms];
 
-  // Size the plate so every requested room fits without the engine having to
-  // drop any: the wet band (baths + services + kitchens) and the daylight band
-  // (bedrooms + study + dining + the living columns) each span the full width.
-  const wetNeed = bathrooms * 2.6 + (pooja + store + utility) * 2.2 + (bedrooms > 0 ? 2.8 : 0) + kitchens * 3.2;
+  // Reserve space for extra rooms when no footprint is given. Explicit
+  // dimensions and areas take precedence over these starting proportions.
+  const wetNeed = bathrooms * 2.6 + (pooja + store + utility) * 2.2 + (bedrooms > 0 ? 2.8 : 0) + kitchens * 3.2 + (intent.guestWc ? 1.6 : 0);
   const dayNeed = (bedrooms + study + dining) * 2.6 + livings * 5.2;
   const neededWidth = Math.max(preset.width, wetNeed, dayNeed);
   const neededDepth = preset.depth + (balcony ? 1.9 : 0);
-  const width = clamp(Number.isFinite(intent.width) ? intent.width : neededWidth, 4, 40);
-  const depth = clamp(Number.isFinite(intent.depth) ? intent.depth : neededDepth, 4, 30);
+  // A floor area is a constraint on the envelope. Derive a compact rectangle
+  // with a practical aspect ratio when the brief supplies no edge lengths.
+  if (intent.area > 0 && !(intent.width && intent.depth)) {
+    if (!intent.depth) { intent.depth = intent.width ? round(intent.area / intent.width) : Math.round(Math.sqrt(intent.area / 1.2) * 2) / 2; }
+    if (!intent.width) { intent.width = round(intent.area / intent.depth); }
+  }
+  const width = Number.isFinite(intent.width) ? intent.width : neededWidth;
+  const depth = Number.isFinite(intent.depth) ? intent.depth : neededDepth;
   const area = round(width * depth);
   const input = ensureInputShape({
     project: { id: "single-dwelling", name: "Apartment Plan", units: "m", tolerance: 0.01, seed: 1 },
     floorplate: { outer: { id: "floorplate-01", points: rectPoints(0, 0, width, depth) }, holes: [] },
     fixedElements: [],
     access: {
-      entryPoints: [{ x: round(width / 2), y: 0 }],
+      entryPoints: [],
       verticalCoreAccess: [],
       corridorStartPoints: [],
       corridorEndPoints: [],
@@ -1059,8 +1316,19 @@ function buildSingleDwellingInput(intent) {
         targetRatio: 1,
         weight: 1
       }],
-      roomTypes: defaultRoomTypes(),
-      dwelling: { bedrooms, bathrooms, kitchens, livings, study, dining, store, utility, pooja, balcony }
+      roomTypes: [
+        ...defaultRoomTypes(),
+        { type: "foyer", minWidth: 1.2, minDepth: 1.2 },
+        { type: "balcony", minWidth: 1.2, minDepth: 1.2 },
+        { type: "store", minWidth: 1.2, minDepth: 1.2 },
+        { type: "utility", minWidth: 1.3, minDepth: 1.5 }
+      ],
+      dwelling: {
+        bedrooms, bathrooms, kitchens, livings, study, dining, store, utility, pooja, balcony,
+        connectedPlan: true, entrySide: intent.entrySide || "auto", livingSide: intent.livingSide || "auto",
+        ensuite: Boolean(intent.ensuite), guestWc: Boolean(intent.guestWc),
+        compactHall: Boolean(intent.compactHall), openKitchen: Boolean(intent.openKitchen)
+      }
     },
     rules: {
       minCorridorWidth: 1.2,
@@ -1094,63 +1362,44 @@ function buildSingleDwellingInput(intent) {
 }
 
 // ---------------------------------------------------------------------------
-// AI BRIEF ASSIST — when a local Codex CLI is installed, the server can ask it
-// to read the brief properly: typology words, scale hints, and mixes the regex
-// parser cannot infer. Every response is sanitized server-side and the
-// heuristic parser remains the fallback.
-// ---------------------------------------------------------------------------
+// Only an explicit choice on this page may send the brief to a CLI.
 async function probeAiAssist() {
+  const select = els.aiProviderSelect;
+  select.value = "";
   try {
     const response = await fetch("/api/prompt/status");
-    if (!response.ok) { return; }
-    const status = await response.json();
-    state.aiBrief.available = Boolean(status && status.available && status.provider === "codex");
-  } catch (error) {
-    state.aiBrief.available = false;
-  }
-  if (!els.aiAssistRow) { return; }
-  els.aiAssistRow.hidden = !state.aiBrief.available;
-  if (!state.aiBrief.available) { return; }
-  let saved = "on";
-  try { saved = localStorage.getItem(aiAssistKey) || "on"; } catch (error) { /* private mode */ }
-  if (els.aiAssistToggle) { els.aiAssistToggle.checked = saved !== "off"; }
-  refreshAiAssistLabel();
+    if (!response.ok) return;
+    const {connections} = await response.json();
+    for (const {name, status} of connections || []) {
+      if (status === "disabled" || status === "not_installed") continue;
+      const title = name === "codex" ? "Codex" : "Claude";
+      const reason = status === "signed_out" ? "sign in first" : "unavailable";
+      const option = new Option(status === "ready" ? title : title + " · " + reason, name);
+      option.disabled = status !== "ready";
+      select.add(option);
+    }
+    els.aiAssistRow.hidden = select.options.length === 1;
+  } catch { /* Local works offline. */ }
 }
 
-function aiAssistEnabled() {
-  return state.aiBrief.available && (!els.aiAssistToggle || els.aiAssistToggle.checked);
-}
-
-function aiProviderLabel() {
-  return "Codex";
-}
-
-function refreshAiAssistLabel() {
-  if (els.aiAssistLabel) {
-    els.aiAssistLabel.textContent = `${aiProviderLabel()} reads the brief`;
-  }
-}
-
-// Asks the server-side CLI bridge to interpret the brief. Returns a sanitized
-// intent object or null; the caller falls back to the heuristic parse on null.
-async function requestAiIntent(text) {
+async function requestAiIntent(text, provider) {
   const controller = new AbortController();
-  // The server gives a local AI CLI 20 seconds. Keep a small transport grace
-  // period, then fall back to the built-in parser so this button always works.
-  const timer = window.setTimeout(() => controller.abort(), 25000);
+  const timer = window.setTimeout(() => controller.abort(), 68000);
   try {
     const response = await fetch("/api/prompt/parse", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ brief: text }),
+      body: JSON.stringify({ brief: text, provider }),
       signal: controller.signal
     });
-    if (!response.ok) { return null; }
     const outcome = await response.json();
-    if (!outcome || !outcome.ok || !outcome.intent) { return null; }
+    if (!response.ok || !outcome.ok || !outcome.intent || outcome.provider !== provider) {
+      throw new Error(outcome.message || "The brief could not be read. Try again or select Local.");
+    }
     return outcome.intent;
   } catch (error) {
-    return null;
+    if (error.name === "AbortError") throw new Error("Brief reader timed out. Try again or select Local.");
+    throw error;
   } finally {
     window.clearTimeout(timer);
   }
@@ -1174,6 +1423,10 @@ function mergeAiIntent(base, ai) {
   if (Number.isFinite(ai.utility)) { merged.utility = clamp(Math.trunc(ai.utility), 0, 2); }
   if (Number.isFinite(ai.pooja)) { merged.pooja = clamp(Math.trunc(ai.pooja), 0, 2); }
   if (Number.isFinite(ai.balcony)) { merged.balcony = clamp(Math.trunc(ai.balcony), 0, 4); }
+  if (Number.isFinite(ai.area)) { merged.area = ai.area; }
+  for (const key of ["livingSide", "entrySide", "openKitchen", "compactHall", "ensuite", "guestWc"]) {
+    if (ai[key] !== undefined && ai[key] !== null) { merged[key] = ai[key]; }
+  }
   if (Number.isFinite(ai.width)) { merged.width = ai.width; }
   if (Number.isFinite(ai.depth)) { merged.depth = ai.depth; }
   if (ai.template && ["rectangular-core", "l-shaped-core", "moderately-irregular-core"].includes(ai.template)) {
@@ -1212,8 +1465,9 @@ function applyPromptToForm(intent) {
     state.promptShuffle = intent.shuffle ? (state.promptShuffle || 0) + 1 : 0;
     els.seedInput.value = String(intent.seed + state.promptShuffle * 7919);
   }
-  els.minCorridorWidth.value = fieldNumber(Number.isFinite(intent.corridor) ? intent.corridor : 1.8);
-  els.minUnitArea.value = fieldNumber(Number.isFinite(intent.minUnit) ? intent.minUnit : 25);
+  const single = isDwellingInput(state.input);
+  els.minCorridorWidth.value = fieldNumber(single && !intent.corridor ? 1.3 : Number.isFinite(intent.corridor) ? intent.corridor : 1.8);
+  els.minUnitArea.value = fieldNumber(single && !intent.minUnit ? 16 : Number.isFinite(intent.minUnit) ? intent.minUnit : 25);
   els.variantInput.value = String(Number.isFinite(intent.variants) ? clamp(Math.trunc(intent.variants), 1, 20) : 4);
   els.strictnessInput.value = intent.strictness || "balanced";
   els.daylightBedrooms.checked = typeof intent.daylightBedrooms === "boolean" ? intent.daylightBedrooms : true;
@@ -1237,7 +1491,9 @@ function projectNameFromBrief(text) {
 
 function deriveProjectName(intent, text) {
   const parts = [];
-  if (intent.mix) { parts.push(Object.keys(intent.mix).map(unitTypeLabel).join("/")); }
+  if (intent.dwelling === "single") { parts.push(intent.bedrooms ? `${intent.bedrooms}-bedroom` : "Studio"); }
+  else if (intent.mix) { parts.push(Object.keys(intent.mix).map(unitTypeLabel).join("/")); }
+  if (intent.area) { parts.push(`${intent.area} m²`); }
   if (Number.isFinite(intent.width) && Number.isFinite(intent.depth)) {
     parts.push(`${round(intent.width)}×${round(intent.depth)}m`);
   }
@@ -1282,34 +1538,12 @@ function appendPromptNote(message) {
   host.appendChild(node);
 }
 
-// Safety net: if a brief turns out to be over-constrained for its plate and no
-// variant validates, step strictness one notch looser and regenerate once, then
-// say so plainly. A designer relaxes the brief to fit the site; so do we — but
-// only one step, never silently, and never in a loop.
-async function relaxStrictnessIfNoVariants() {
-  const order = ["strict", "balanced", "relaxed"];
-  const current = state.response;
-  // Only relax when variants were actually generated but every one failed
-  // validation (a rules-too-tight signal). A zero-variant result means the plate
-  // geometry itself is infeasible, which looser validation cannot rescue.
-  if (!current || (current.validVariantCount || 0) > 0 || (current.variantCount || 0) === 0) { return; }
-  const next = order[order.indexOf(els.strictnessInput.value || "balanced") + 1];
-  if (!next) { return; }
-  els.strictnessInput.value = next;
-  syncInputFromForm();
-  setEditorFromInput(state.input);
-  saveDraft();
-  await runEngine(false);
-  if (state.response && (state.response.validVariantCount || 0) > 0) {
-    appendPromptNote(`Relaxed to ${next} rules to fit this plate`);
-  }
-}
-
 async function generateFromPrompt() {
   const text = els.projectName.value.trim();
+  if (!text) { await runEngine(false); return; }
   let intent = parsePrompt(text);
-  let aiUsed = false;
-  let aiTried = false;
+  const provider = els.aiProviderSelect.value;
+  const reader = els.aiProviderSelect.selectedOptions[0].textContent;
   const defaultButtonLabel = els.promptGenerateBtn ? els.promptGenerateBtn.textContent : "";
   // The prompt flow owns the run pipeline for its whole async span: cancel any
   // pending auto-run and queued mode so nothing stale renders over its result.
@@ -1317,25 +1551,40 @@ async function generateFromPrompt() {
   state.pendingRunMode = "";
   if (els.promptGenerateBtn) { els.promptGenerateBtn.disabled = true; }
   try {
-    if (text && aiAssistEnabled()) {
-      aiTried = true;
-      setStatus(`Reading the brief with ${aiProviderLabel()}…`);
-      if (els.promptGenerateBtn) {
-        els.promptGenerateBtn.textContent = `Reading brief with ${aiProviderLabel()}…`;
-      }
-      const aiIntent = await requestAiIntent(text);
-      if (aiIntent) {
+    if (provider) {
+      els.aiProviderSelect.disabled = true;
+      setStatus("Reading the brief with " + reader + "…");
+      if (els.promptGenerateBtn) els.promptGenerateBtn.textContent = "Reading brief with " + reader + "…";
+      try {
+        const aiIntent = await requestAiIntent(text, provider);
         intent = mergeAiIntent(intent, aiIntent);
-        aiUsed = true;
+      } catch (error) {
+        if (els.projectName.value.trim() === text) reportBriefProblem(error.message);
+        setStatus("Check the brief · previous plan unchanged");
+        return;
       }
     }
     if (els.promptGenerateBtn) { els.promptGenerateBtn.textContent = "Generating plan…"; }
     // A run that slipped in before this flow started must fully drain first,
-    // so the prompt's run is the one that renders last and relax/navigation
-    // read the prompt's response rather than a stale one.
+    // so the prompt's run is the one that renders last and navigation
+    // uses the current response.
     clearAutoGenerate();
     state.pendingRunMode = "";
     await awaitEngineIdle(10000);
+    if (els.projectName.value.trim() !== text) {
+      setStatus("The brief changed. Generate from the updated text.");
+      return;
+    }
+    const problem = briefProblem(intent, text);
+    reportBriefProblem(problem);
+    if (problem) {
+      renderPromptUnderstood(null, "");
+      setStatus("Check the brief · previous plan unchanged");
+      return;
+    }
+    // Keep the previous solved project available if the new brief cannot fit.
+    const active = currentStudioProject();
+    const previous = active ? clone(active) : state.recovery;
     // Generating a fresh plan from a prompt starts a new edit history.
     state.undoStack = [];
     state.redoStack = [];
@@ -1351,7 +1600,8 @@ async function generateFromPrompt() {
       state.brief = briefText;
     } else {
       const wantsTemplate = intent.template && state.samples.some((sample) => sample.name === intent.template);
-      if (wantsTemplate || isDwellingInput(state.input)) {
+      if (text && (wantsTemplate || isDwellingInput(state.input) || hasFixedSchedule(state.input))) {
+        if (!wantsTemplate) { els.sampleSelect.value = "rectangular-core"; }
         if (wantsTemplate && els.sampleSelect.value !== intent.template) {
           els.sampleSelect.value = intent.template;
         }
@@ -1363,18 +1613,12 @@ async function generateFromPrompt() {
         els.projectName.value = briefText;
       }
     }
-    // An empty brief is a plain "generate again": the form is the user's state
-    // and must survive untouched. Only a real brief rewrites it.
-    if (text) { applyPromptToForm(intent); }
-    syncInputFromForm();
+    applyPromptToForm(intent);
+    syncInputFromForm(true);
     setEditorFromInput(state.input);
     saveDraft();
     renderPromptUnderstood(intent, text);
-    if (aiUsed) {
-      appendPromptNote(`Brief interpreted by ${aiProviderLabel()}`);
-    } else if (aiTried) {
-      appendPromptNote(`${aiProviderLabel()} was unavailable — used the built-in parser`);
-    }
+    if (provider) appendPromptNote("Brief interpreted by " + reader);
     if (!(intent.understood || []).length && text) {
       appendPromptNote("Refreshed the layout seed — every brief explores a new scheme");
     }
@@ -1382,9 +1626,19 @@ async function generateFromPrompt() {
       appendPromptNote("Unmentioned settings reset to studio defaults");
     }
     await runEngine(false);
-    await relaxStrictnessIfNoVariants();
+    if (!isDwellingInput(state.input)) {
+      const actual = selectedVariant(state.response?.output)?.units?.length;
+      if (intent.requestedUnits && actual && intent.requestedUnits !== actual) {
+        appendPromptNote(`This option fits ${actual} units. The brief requested ${intent.requestedUnits}.`);
+      }
+    }
+    if (!state.response?.validVariantCount && previous) {
+      state.recovery = previous;
+      document.getElementById("recoverProjectBtn").hidden = false;
+    }
     navigateToHash("#plan");
   } finally {
+    els.aiProviderSelect.disabled = false;
     if (els.promptGenerateBtn) {
       els.promptGenerateBtn.disabled = false;
       els.promptGenerateBtn.textContent = defaultButtonLabel || "Generate from prompt";
@@ -1415,15 +1669,26 @@ async function openDroppedInputFile(event) {
 
 async function loadInputFile(file) {
   try {
+    if (file.size > 4 * 1024 * 1024) { throw new Error("Choose a project under 4 MB."); }
     const text = await file.text();
     const parsed = JSON.parse(text);
+    if (parsed?.schemaVersion === "plan-studio-site-1.0") {
+      throw new Error("Open index.html to review the site. To edit a floor, choose its design.plan.json inside the plans folder.");
+    }
+    if (parsed?.schemaVersion === projectSchema) {
+      await openStudioProject(parsed);
+      return;
+    }
+    if (!Array.isArray(parsed?.floorplate?.outer?.points) || parsed.floorplate.outer.points.length < 4) {
+      throw new Error("Open an editable .plan.json project or an engine input.");
+    }
     setInput(parsed);
     saveDraft();
     setStatus(`Opened ${file.name}`);
     await runEngine(false);
   } catch (error) {
-    setStatus("Input file could not be opened");
-    renderError("input_file_invalid", error.message);
+    setStatus("File could not be opened");
+    reportBriefProblem(error.message);
   }
 }
 
@@ -1515,6 +1780,7 @@ async function runEngine(validateOnly) {
   const requestInputRevision = state.inputRevision;
   const request = {
     input: clone(state.input),
+    allowDrawingOnly: true,
     validateOnly,
     variants,
     seed
@@ -1539,18 +1805,14 @@ async function runEngine(validateOnly) {
     const hasPreview = hasGeneratedVariant(response.output);
     state.response = response;
     if (hasPreview) {
-      // Identical input (same floorplate, rules, seed) regenerates identical
-      // variants, so manual room/wall edits keyed to those variant ids stay
-      // valid — even across reloads or duplicate boot runs. Any real input
-      // change produces a new layout and retires the old edits with it.
       const signature = JSON.stringify(request.input);
+      reconcileEdits(request.input, signature, response.output.variants);
       state.lastRunInputSignature = signature;
-      if (hasGeometryOverrides() && state.editsSignature !== signature) {
-        state.geometryEdits = {};
-        state.editValidations = {};
-      }
       state.lastPreviewResponse = response;
-      state.selectedVariantId = response.bestVariantId || firstVariantId(response.output);
+      state.recovery = null;
+      const restored = state.draftSelection && response.output.variants.some((v) => v.variantId === state.draftSelection);
+      state.selectedVariantId = restored ? state.draftSelection : response.bestVariantId || firstVariantId(response.output);
+      state.draftSelection = "";
     } else if (!state.lastPreviewResponse) {
       state.selectedVariantId = "";
     }
@@ -1565,7 +1827,9 @@ async function runEngine(validateOnly) {
       state.staleReason = state.previewStale ? "zero-valid" : "";
     }
     state.inputDirty = false;
-    setStatus(validateOnly
+    const noPlan = !validateOnly && !response.validVariantCount;
+    reportBriefProblem(noPlan ? firstBlockingMessage(response.output) : "");
+    setStatus(noPlan ? "No feasible plan · check the constraints" : validateOnly
       ? `${friendlyStatus(response.status)} inputs · generated plan retained`
       : `${friendlyStatus(response.status)} · ${response.validVariantCount}/${response.variantCount} valid variants`);
     renderAll();
@@ -1584,6 +1848,7 @@ async function validateEffectiveVariant(rawVariant) {
   state.busyRunId = runId;
   setBusy(true, "Validating edited plan");
   try {
+    const revision = state.inputRevision;
     const requestEditSignature = geometryEditSignature(rawVariant.variantId);
     const effectiveVariant = applyGeometryOverrides(rawVariant, true);
     const validationVariant = clone(effectiveVariant);
@@ -1593,7 +1858,7 @@ async function validateEffectiveVariant(rawVariant) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ input: clone(state.input), variant: validationVariant })
     });
-    if (runId !== state.runSerial
+    if (runId !== state.runSerial || revision !== state.inputRevision
       || requestEditSignature !== geometryEditSignature(rawVariant.variantId)) {
       return;
     }
@@ -1606,6 +1871,7 @@ async function validateEffectiveVariant(rawVariant) {
     state.editValidations[rawVariant.variantId] = {
       signature: requestEditSignature,
       validation: clone(validated.validation),
+      windows: clone(validated.windows || []),
       metrics: clone(validated.metrics),
       status: validated.status
     };
@@ -1634,8 +1900,10 @@ function finishEngineRun(runId) {
 }
 
 function renderAll() {
+  refreshGenerateAction();
   const output = state.response ? state.response.output : null;
   const visualOutput = currentVisualOutput();
+  document.body.classList.toggle("apartment-studio", isDwellingInput(state.input));
   syncSelection(visualOutput);
   renderSetupGuide(visualOutput);
   renderVariantSelect(visualOutput);
@@ -1661,12 +1929,79 @@ function renderAll() {
   updateExportActions(visualOutput);
 }
 
+function briefProblem(intent, text) {
+  if (intent.issue) { return intent.issue; }
+  if (intent.variants !== undefined && (intent.variants < 1 || intent.variants > 20)) {
+    return "Request between 1 and 20 alternatives.";
+  }
+  if (text && !intent.understood?.length && !intent.dwelling && !intent.template && !intent.shuffle) {
+    return "Include the apartment size and bedroom count, or describe a building floor.";
+  }
+  if (intent.dwelling !== "single") { return ""; }
+  if (intent.template && intent.template !== "rectangular-core") {
+    return "The apartment planner currently needs a rectangle. Choose Building for an L-shaped or irregular floor plate.";
+  }
+  if (intent.area && intent.width && intent.depth && Math.abs(intent.width * intent.depth - intent.area) > 0.1) {
+    return "The dimensions and floor area disagree. Choose which measurement to keep.";
+  }
+  if (intent.area && !intent.width && !intent.depth) {
+    const short = Math.round(Math.sqrt(intent.area / 1.2) * 2) / 2;
+    if (short < 4 || short > 30 || intent.area / short > 40) {
+      return "Specify a width and depth between 4 × 4 m and 40 × 30 m for this area.";
+    }
+  }
+  const width = intent.width || (intent.area && intent.depth ? intent.area / intent.depth : 0);
+  const depth = intent.depth || (intent.area && intent.width ? intent.area / intent.width : 0);
+  if ((width && (width < 4 || width > 40)) || (depth && (depth < 4 || depth > 30)) || intent.area < 16 || intent.area > 1000) {
+    return "Use apartment dimensions of 4–40 m wide and 4–30 m deep. Check whether the area is in m² or square feet.";
+  }
+  return "";
+}
+
+function reportBriefProblem(message) {
+  const box = document.getElementById("briefProblem");
+  box.textContent = message;
+  box.hidden = !message;
+  document.getElementById("recoverProjectBtn").hidden = !(message && state.recovery);
+}
+
+function firstBlockingMessage(output) {
+  const block = (output?.diagnostics || []).find((note) => note.severity === "error");
+  const failed = output?.variants?.[0]?.validation?.checks?.find((check) => !check.passed && check.severity === "error");
+  return block?.message || failed?.reason || "Generate a plan to see its areas.";
+}
+
+function roomArea(variant, types) {
+  return (variant.rooms || []).reduce((value, room) => value + (types.includes(room.roomType) ? Number(room.area) : 0), 0);
+}
+
 function renderAreaSummary(output) {
   if (!els.areaSummary) { return; }
   const variant = selectedVariant(output);
   const summary = variant ? variant.summary : null;
   if (!summary) {
-    els.areaSummary.innerHTML = '<div class="empty-list">Available for Städtebau v2 variants.</div>';
+    if (!variant) {
+      els.areaSummary.textContent = firstBlockingMessage(output);
+      return;
+    }
+    const floor = output.metadata.floorplate;
+    const gross = Number(floor.grossArea);
+    const areas = isDwellingInput(state.input)
+      ? [["Living + kitchen", ["living", "living_sleeping", "kitchen", "dining"]], ["Bedrooms", ["bedroom"]], ["Hall", ["foyer", "hall"]]]
+        .map(([label, types]) => [label, roomArea(variant, types)])
+      : [["Apartments", variant.metrics.sellableArea], ["Corridors", variant.metrics.corridorArea]];
+    const rest = gross - areas.reduce((total, row) => total + row[1], 0);
+    if (rest > 0.01) { areas.push([isDwellingInput(state.input) ? "Baths + other" : "Core + remainder", rest]); }
+    els.areaSummary.innerHTML = `
+      <div class="area-total"><strong>${formatNumber(gross, 1)} m²</strong><span>Gross floor area</span></div>
+      <svg class="area-track" viewBox="0 0 100 1" preserveAspectRatio="none" aria-hidden="true">
+        ${areas.map(([, value], i) => {
+          const start = areas.slice(0, i).reduce((sum, item) => sum + item[1], 0);
+          return `<rect x="${100 * start / gross}" width="${100 * value / gross}" height="1"/>`;
+        }).join("")}
+      </svg>
+      <div class="area-breakdown">${areas.map(([label, value]) => `<div><span>${label}</span>
+        <strong>${formatNumber(value, 1)} m² <small>${formatNumber(value * 100 / gross, 0)}%</small></strong></div>`).join("")}</div>`;
     return;
   }
   const percent = (value) => summary.externalGrossArea > 0 ? Number(value || 0) / summary.externalGrossArea * 100 : 0;
@@ -1719,7 +2054,7 @@ function currentVisualOutput() {
 
   return {
     ...preview,
-    variants: preview.variants.map(applyGeometryOverrides)
+    variants: preview.variants.map((variant) => applyGeometryOverrides(variant))
   };
 }
 
@@ -1758,7 +2093,8 @@ function handleEmptyPreviewAction(event) {
   if (button.dataset.emptyAction === "reset") {
     // Recover to a template that is known to generate — re-loading the very
     // input that just failed would only reproduce the dead end.
-    const fallback = state.samples.find((sample) => sample.name === "rectangular-core");
+    const sampleName = isDwellingInput(state.input) ? "apartment-120" : "rectangular-core";
+    const fallback = state.samples.find((sample) => sample.name === sampleName);
     if (fallback && els.sampleSelect.value !== fallback.name) {
       els.sampleSelect.value = fallback.name;
     }
@@ -1797,6 +2133,8 @@ function hasUsableVariantGeometry(variant) {
 
 function updateExportActions(output) {
   const exportReady = Boolean(output && !state.inputDirty && !state.busy);
+  document.getElementById("saveProjectBtn").disabled = !exportReady || state.previewStale || !hasGeneratedVariant(output);
+  document.getElementById("openProjectBtn").disabled = state.busy;
   const variant = selectedVariant(output);
   const hasVariant = Boolean(variant);
   const validatedVariant = planTrustState(variant).productionReady;
@@ -1820,9 +2158,13 @@ function updateExportActions(output) {
       return;
     }
 
+    if (exchangeFormats.has(action) || action === "print-sheet") {
+      button.disabled = !exportReady || !hasVariant || staleGeneratedPreview || !planTrustState(variant).validationPassed;
+      return;
+    }
     if (rawOutputActions.has(action)) {
       const needsCurrentPreview = action === "save-svg";
-      button.disabled = !exportReady || (needsCurrentPreview && (!hasPreview || staleGeneratedPreview));
+      button.disabled = !exportReady || (needsCurrentPreview && (!hasPreview || staleGeneratedPreview || state.viewMode === "model3d"));
       return;
     }
 
@@ -1980,7 +2322,7 @@ function renderSubtitles(output, visualOutput = output) {
   const edited = planTrustState(variant).hasEdits;
   const resultStatus = output.status === "validated" && totalVariants > 0
     ? `Inputs validated · showing ${valid}/${totalVariants} generated variants`
-    : edited
+    : state.previewStale ? "Showing a previous plan" : edited
       ? `Edited plan · ${valid}/${totalVariants} engine-validated`
       : `${friendlyStatus(output.status)} · ${valid}/${totalVariants} valid`;
   els.resultSubtitle.textContent = diagnosticText
@@ -1992,6 +2334,13 @@ function renderSubtitles(output, visualOutput = output) {
   }
 
   const metrics = variant.metrics || {};
+  if (isDwellingInput(state.input)) {
+    const rooms = variant.rooms || [];
+    const beds = rooms.filter((room) => room.roomType === "bedroom").length;
+    const baths = rooms.filter((room) => room.roomType === "bathroom").length;
+    els.planSubtitle.textContent = `${beds ? beds + " bed" : "Studio"} · ${baths} bath · ${formatNumber(floorBounds.width * floorBounds.height, 1)} m²`;
+    return;
+  }
   const scoreLabel = edited ? "base score" : "score";
   els.planSubtitle.textContent = `${variant.variantId} · ${scoreLabel} ${formatNumber(metrics.score, 3)} · ` +
     `net/gross ${formatNumber(metrics.netGrossRatio, 3)}`;
@@ -2010,6 +2359,7 @@ function renderVariantSelect(output) {
     .map((variant, index) => {
       const metrics = variant.metrics || {};
       const status = friendlyStatus(variant.status);
+      if (isDwellingInput(state.input)) { return `<option value="${escapeHtml(variant.variantId)}">Option ${index + 1}</option>`; }
       const score = Number.isFinite(Number(metrics.score)) ? ` · ${formatNumber(metrics.score, 3)}` : "";
       return `<option value="${escapeHtml(variant.variantId)}">#${index + 1} ${escapeHtml(variant.variantId)} · ${escapeHtml(status)}${score}</option>`;
     })
@@ -2070,7 +2420,8 @@ function renderPreview(output) {
   }
 
   const group = svgEl("g", { transform: previewTransform() });
-  els.planSvg.appendChild(group);
+  // Put the sheet behind the dimension witnesses, scale and compass.
+  els.planSvg.insertBefore(group, els.planSvg.firstChild);
 
   // The drawing sits on a white sheet floating over the studio surface — the
   // presentation frame of a printed plan, and the contrast base every other
@@ -2141,7 +2492,10 @@ function renderPreview(output) {
       }
     });
   }
-  renderInputAccessMarkers(group, input, bounds);
+  const entrances = variant && isDwellingInput(input)
+    ? variant.doorsOpenings.filter((door) => door.connectsSpaces.includes("outside")).map((door) => door.location)
+    : [];
+  renderInputAccessMarkers(group, entrances.length ? { access: { entryPoints: entrances } } : input, bounds);
 
   if (variant) {
     (variant.unoccupied || []).forEach((region) => {
@@ -2563,7 +2917,7 @@ const axonSettings = {
   angle: Math.PI / 4,
   depthScale: 0.62,
   wallHeight: 2.7,
-  partitionHeight: 2.35,
+  partitionHeight: 2.7,
   coreHeight: 3.3,
   slabDepth: 0.35
 };
@@ -2687,6 +3041,15 @@ function axonWallCuts(variant, floorBounds) {
     add(String(door.hostWall), { lo: along - half, hi: along + half, kind: "door" });
   });
 
+  if (Array.isArray(variant.windows)) {
+    variant.windows.forEach((opening) => {
+      const wall = wallGeometry.get(opening.hostWall);
+      if (!wall) { return; }
+      const span = hostedWindowSpan(opening, wall.horizontal);
+      add(opening.hostWall, { lo: span.a, hi: span.b, kind: "window" });
+    });
+    return cuts;
+  }
   (variant.rooms || []).forEach((room) => {
     if (!room || !room.daylight) {
       return;
@@ -2727,7 +3090,7 @@ function axonWallVolumes(proj, wall, cuts, extend, sortSplits) {
     return [];
   }
   const partition = String(wall.layerType || "") === "room_partition";
-  const height = partition ? axonSettings.partitionHeight : axonSettings.wallHeight;
+  const height = wall.layerType === "balcony_guard" ? 1.1 : partition ? axonSettings.partitionHeight : axonSettings.wallHeight;
   const tone = partition ? "axon-wall-partition" : "axon-wall";
 
   const frame = boundsOfPoints(footprint);
@@ -2896,7 +3259,7 @@ function renderAxonView(variant, input, bounds) {
 // axon's exact opening math; every WebGL concern lives in viewer3d.js, which
 // is lazy-loaded from local vendored modules the first time the tab opens.
 // ---------------------------------------------------------------------------
-const viewer3dModuleUrl = "./viewer3d.js?v=20260612-1";
+const viewer3dModuleUrl = "./viewer3d.js?v=20261221-07";
 let viewer3dPromise = null;
 let viewer3dApi = null;
 
@@ -3006,6 +3369,10 @@ function wallCutIntervals(cuts, axisLo, axisHi) {
 // Model-space volume decomposition of one wall: solid runs between openings,
 // a lintel above each door gap, and sill + glass + header stacks at windows —
 // the same bands the axon extrudes, emitted as data boxes for the viewer.
+function glazingPanelCount(width) {
+  return clamp(Math.ceil(width / 1.65 - 1e-8), 1, 128);
+}
+
 function wallVolumeParts(wall, cuts) {
   const thickness = Math.max(Number(wall.thickness) || 0.1, 0.06);
   const footprint = wallFootprint(wall, thickness);
@@ -3013,7 +3380,7 @@ function wallVolumeParts(wall, cuts) {
     return [];
   }
   const partition = String(wall.layerType || "") === "room_partition";
-  const height = partition ? axonSettings.partitionHeight : axonSettings.wallHeight;
+  const height = wall.layerType === "balcony_guard" ? 1.1 : partition ? axonSettings.partitionHeight : axonSettings.wallHeight;
   const wallKind = partition ? "wall-partition" : "wall";
   const frame = boundsOfPoints(footprint);
   const horizontal = frame.width >= frame.height;
@@ -3043,7 +3410,21 @@ function wallVolumeParts(wall, cuts) {
       emit(lo, hi, axonOpenings.doorHead, height, wallKind);
     } else {
       emit(lo, hi, 0, axonOpenings.sillTop, wallKind);
-      emit(lo, hi, axonOpenings.sillTop, axonOpenings.glassTop, "glass");
+      const panels = glazingPanelCount(hi - lo);
+      const sill = axonOpenings.sillTop;
+      const head = axonOpenings.glassTop;
+      emit(lo, hi, sill, sill + 0.055, "frame");
+      emit(lo, hi, head - 0.055, head, "frame");
+      for (let i = 0; i <= panels; i++) {
+        const axis = lo + (hi - lo) * i / panels;
+        const a = i === 0 ? lo : axis - 0.026;
+        const b = i === panels ? hi : i === 0 ? lo + 0.052 : axis + 0.026;
+        emit(a, b, sill + 0.055, head - 0.055, "frame");
+        if (i < panels) {
+          const end = lo + (hi - lo) * (i + 1) / panels - (i + 1 === panels ? 0.052 : 0.026);
+          emit(b, end, sill + 0.055, head - 0.055, "glass");
+        }
+      }
       emit(lo, hi, axonOpenings.glassTop, height, wallKind);
     }
     cursor = Math.max(cursor, hi);
@@ -3068,7 +3449,15 @@ function ringPoints(points) {
 
 // White-model furniture: a few honest volumes at real heights so rooms read
 // at eye level during the walkthrough — never decoration the plan doesn't claim.
-function modelFurnitureFor(room) {
+function usesDwellingFit(room) {
+  const program = state.input?.program?.dwelling;
+  if (!room?.bounds || !isDwellingInput(state.input) || !program) { return false; }
+  return Boolean(program.connectedPlan || program.openKitchen || program.compactHall || program.ensuite || program.guestWc ||
+    (program.livingSide && program.livingSide !== "auto") || (program.entrySide && program.entrySide !== "auto"));
+}
+
+function modelFurnitureFor(room, variant) {
+  if (usesDwellingFit(room)) { return dwellingModelFurniture(dwellingFit(room, variant)); }
   const bounds = roomVisualBounds(room);
   if (!bounds) {
     return [];
@@ -3144,7 +3533,7 @@ function buildModelScene(variant, input, bounds) {
         roomId: String(room.id || ""),
         name: planRoomLabelName(room)
       });
-      modelFurnitureFor(room).forEach((box) => sceneData.boxes.push(box));
+      modelFurnitureFor(room, variant).forEach((box) => sceneData.boxes.push(box));
       const roomBounds = roomVisualBounds(room);
       if (roomBounds && Math.min(roomBounds.width, roomBounds.height) >= 1.6) {
         sceneData.labels.push({
@@ -3260,7 +3649,7 @@ function appendDimensionText(group, label, x, y, orientation = "horizontal", fon
 }
 
 function renderScaleBar(group, bounds, units = "m", offset = 1.6) {
-  const length = niceScaleBarLength(bounds.width * 0.18);
+  const length = niceScaleBarLength(Math.max(1, bounds.width * 0.18));
   if (!Number.isFinite(length) || length <= 0) {
     return;
   }
@@ -3277,7 +3666,7 @@ function renderScaleBar(group, bounds, units = "m", offset = 1.6) {
   appendScaleBarLine(scaleGroup, x1, y - tick, x1, y + tick, "scale-bar-tick");
   appendScaleBarLine(scaleGroup, x2, y - tick, x2, y + tick, "scale-bar-tick");
   appendScaleBarText(scaleGroup, "0", x1, y - tick * 1.7, "start", font);
-  appendScaleBarText(scaleGroup, `${formatNumber(length, length >= 10 ? 0 : 1)} ${units || "m"}`, x2, y - tick * 1.7, "end", font);
+  appendScaleBarText(scaleGroup, `${formatNumber(length, Number.isInteger(length) ? 0 : 1)} ${units || "m"}`, x2, y - tick * 1.7, "end", font);
   group.appendChild(scaleGroup);
 }
 
@@ -3445,11 +3834,30 @@ function renderWetRoomFloors(layer, variant) {
 // Windows are openings punched through the wall poché, so this layer MUST
 // paint after the walls — rendered earlier it disappears under the ink, which
 // is exactly the regression that once made every window invisible.
+function hostedWindowSpan(opening, horizontal) {
+  const { x, y } = opening.location;
+  const center = horizontal ? x : y;
+  return { horizontal, a: center - opening.width / 2, b: center + opening.width / 2, edge: horizontal ? y : x };
+}
+
 function renderWindowLayer(group, variant, floorBounds) {
   if (!variant) {
     return;
   }
   const layer = svgEl("g", { class: "plan-window-layer", "aria-hidden": "true" });
+  if (Array.isArray(variant.windows)) {
+    const walls = new Map(variant.walls.map((wall) => [wall.id, wallDirection(wall)]));
+    for (const opening of variant.windows) {
+      const direction = walls.get(opening.hostWall);
+      if (!direction) { continue; }
+      const horizontal = Math.abs(direction.ux) > 0.5;
+      const wrap = svgEl("g", { "data-room-ref": opening.roomId, "data-window-id": opening.id });
+      appendWindowSymbol(wrap, null, horizontal ? "top" : "left", hostedWindowSpan(opening, horizontal));
+      layer.appendChild(wrap);
+    }
+    group.appendChild(layer);
+    return;
+  }
   (variant.rooms || []).forEach((room) => {
     if (!room || !room.daylight) {
       return;
@@ -3471,9 +3879,8 @@ function renderWindowLayer(group, variant, floorBounds) {
   }
 }
 
-// Every side of the room that genuinely lies on the floorplate boundary gets
-// glazing (a corner room reads with two windows, like a real plan); rooms
-// whose facade the bounding box cannot prove fall back to the nearest side.
+// Approximation for older files and unvalidated drag previews only.
+// Checked drawings use the engine's wall-hosted openings above.
 function facadeSidesFor(roomBounds, floorBounds) {
   if (!floorBounds) {
     return [roomBounds.width >= roomBounds.height ? "top" : "right"];
@@ -3484,9 +3891,7 @@ function facadeSidesFor(roomBounds, floorBounds) {
   if (Math.abs(roomBounds.maxX - floorBounds.maxX) <= tol) { sides.push(["right", roomBounds.height]); }
   if (Math.abs(roomBounds.minY - floorBounds.minY) <= tol) { sides.push(["bottom", roomBounds.width]); }
   if (Math.abs(roomBounds.maxY - floorBounds.maxY) <= tol) { sides.push(["top", roomBounds.width]); }
-  if (!sides.length) {
-    return [closestFacadeSide(roomBounds, floorBounds)];
-  }
+  if (!sides.length) { return []; }
   return sides.sort((a, b) => b[1] - a[1]).slice(0, 2).map((entry) => entry[0]);
 }
 
@@ -3519,8 +3924,7 @@ function windowSpanForSide(bounds, side) {
 
 // Draws a glazed window symbol (sill + glass pane + mullion + jambs) set into
 // the facade wall of a daylit room, the way a real plan shows openings.
-function appendWindowSymbol(layer, bounds, side) {
-  const spanInfo = windowSpanForSide(bounds, side);
+function appendWindowSymbol(layer, bounds, side, spanInfo = windowSpanForSide(bounds, side)) {
   if (!spanInfo) {
     return;
   }
@@ -3542,6 +3946,12 @@ function appendWindowSymbol(layer, bounds, side) {
   layer.appendChild(lineEl(offsetAcross(lo, side, -t), offsetAcross(hi, side, -t), "window-frame"));
   layer.appendChild(lineEl(offsetAcross(lo, side, t), offsetAcross(hi, side, t), "window-frame"));
   layer.appendChild(lineEl(lo, hi, "window-mullion"));
+  const count = glazingPanelCount(b - a);
+  for (let i = 1; i < count; i++) {
+    const along = a + (b - a) * i / count;
+    const p = horizontal ? { x: along, y: edge } : { x: edge, y: along };
+    layer.appendChild(lineEl(offsetAcross(p, side, -t), offsetAcross(p, side, t), "window-jamb"));
+  }
   layer.appendChild(lineEl(offsetAcross(lo, side, -t), offsetAcross(lo, side, t), "window-jamb"));
   layer.appendChild(lineEl(offsetAcross(hi, side, -t), offsetAcross(hi, side, t), "window-jamb"));
 }
@@ -3581,7 +3991,11 @@ function renderRoomFixtures(layer, variant) {
   (variant.rooms || []).forEach((room) => {
     // Per-room wrapper so a live drag can fade exactly this room's furniture.
     const wrap = svgEl("g", { "data-room-ref": String((room && room.id) || "") });
-    appendRoomFixture(wrap, room, roomDoorProfile(room, variant));
+    if (usesDwellingFit(room)) {
+      drawDwellingFit(wrap, dwellingFit(room, variant));
+    } else {
+      appendRoomFixture(wrap, room, roomDoorProfile(room, variant));
+    }
     if (wrap.childElementCount > 0) {
       fixtures.appendChild(wrap);
     }
@@ -3601,7 +4015,21 @@ function appendRoomFixture(group, room, doorProfile = { sides: new Set(), locati
   if (type.includes("bed")) {
     appendBedroomFixture(group, bounds, doorProfile);
   } else if (type.includes("bath") || type.includes("wc")) {
-    appendBathroomFixture(group, bounds);
+    // Reserve the door sweep before placing fixtures.
+    const inset = { ...bounds };
+    for (const side of doorProfile.sides) {
+      const alongX = side === "left" || side === "right";
+      const available = alongX ? bounds.width : bounds.height;
+      const gap = Math.min(1, available * 0.42);
+      if (side === "left") { inset.minX += gap; }
+      if (side === "right") { inset.maxX -= gap; }
+      if (side === "top") { inset.maxY -= gap; }
+      if (side === "bottom") { inset.minY += gap; }
+    }
+    inset.width = inset.maxX - inset.minX;
+    inset.height = inset.maxY - inset.minY;
+    if (doorProfile.sides.size) { appendBathroomFixture(group, inset); }
+    else { appendBathroomFixture(group, bounds); }
   } else if (type.includes("kitchen")) {
     appendKitchenFixture(group, bounds, doorProfile);
   } else if (type.includes("living") || type.includes("dining")) {
@@ -3610,7 +4038,7 @@ function appendRoomFixture(group, room, doorProfile = { sides: new Set(), locati
     appendBalconyFixture(group, bounds);
   } else if (type.includes("utility") || type.includes("storage") || type.includes("laundry")) {
     appendUtilityFixture(group, bounds);
-  } else if (bounds.width * bounds.height >= 8) {
+  } else if (type !== "foyer" && bounds.width * bounds.height >= 8) {
     appendGeneralRoomFixture(group, bounds);
   }
 }
@@ -3940,8 +4368,8 @@ function roomDoorProfile(room, variant) {
     }
     profile.sides.add(closestPointSide(door.location, bounds));
     profile.locations.push({ x: Number(door.location.x), y: Number(door.location.y) });
-    const direction = wallDirection(wallById.get(String(door.hostWall || "")));
-    if (direction) {
+    const direction = doorDirection(wallById.get(String(door.hostWall || "")));
+    if (direction && door.kind !== "passage") {
       const width = clamp(Number(door.width) || 0.9, 0.45, 2.4);
       const half = width / 2;
       const hinge = {
@@ -4322,7 +4750,7 @@ function renderDoorOpening(group, door, wall, bounds, variant) {
   }
 
   const location = door.location;
-  const direction = wallDirection(wall);
+  const direction = doorDirection(wall);
   const doorGroup = svgEl("g", {
     class: selectableClass("door door-opening-group", "door", door.id),
     ...selectableAttributes("door", door.id)
@@ -4346,7 +4774,7 @@ function renderDoorOpening(group, door, wall, bounds, variant) {
     return;
   }
 
-  const width = clamp(Number(door.width) || 0.9, 0.45, 2.4);
+  const width = door.kind === "passage" ? Number(door.width) : clamp(Number(door.width) || 0.9, 0.45, 2.4);
   const half = width / 2;
   const swing = clamp(width, 0.6, 1.1);
   const swingSign = doorSwingSign(door, direction, bounds, variant);
@@ -4359,6 +4787,10 @@ function renderDoorOpening(group, door, wall, bounds, variant) {
   const gapWidth = Math.max(wallStrokeWidth(wall) * 1.85, 0.22);
 
   doorGroup.appendChild(lineEl(p1, p2, "door-gap", { "stroke-width": formatNumber(gapWidth, 3) }));
+  if (door.kind === "passage") {
+    group.appendChild(doorGroup);
+    return;
+  }
   doorGroup.appendChild(lineEl(p1, open, "door-leaf"));
   doorGroup.appendChild(svgEl("path", {
     class: "door-swing",
@@ -4390,6 +4822,13 @@ function wallDirection(wall) {
   return { ux, uy, nx: -uy, ny: ux };
 }
 
+// Match the DXF and offline drawing even for reversed source wall axes.
+function doorDirection(wall) {
+  const dir = wallDirection(wall);
+  if (dir && (dir.ux < 0 || dir.uy < 0)) return { ux: -dir.ux, uy: -dir.uy, nx: -dir.nx, ny: -dir.ny };
+  return dir;
+}
+
 function doorSwingSign(door, direction, bounds, variant) {
   if (!bounds || !door || !door.location || !direction) {
     return 1;
@@ -4410,17 +4849,18 @@ function doorSwingTarget(door, variant) {
   const spaces = new Set(door.connectsSpaces.map(String));
   const roomPriority = (room) => {
     const type = String(room.roomType || room.type || "").toLowerCase();
-    if (type.includes("foyer") || type.includes("entry")) { return 0; }
-    if (type.includes("living") || type.includes("dining")) { return 1; }
-    if (type.includes("bed")) { return 2; }
+    if (type.includes("foyer") || type === "hall" || type.includes("entry")) { return 6; }
+    if (type.includes("living") || type.includes("dining")) { return 2; }
+    if (type.includes("bed")) { return 1; }
     if (type.includes("kitchen")) { return 3; }
-    if (type.includes("bath") || type.includes("wc")) { return 5; }
+    if (type.includes("bath") || type.includes("wc")) { return 0; }
     return 4;
   };
   const rooms = (variant.rooms || [])
     .filter((room) => spaces.has(String(room.id || "")))
     .sort((a, b) => roomPriority(a) - roomPriority(b));
-  const targetRoom = rooms[0];
+  const targetRoom = rooms[0] || state.input.fixedElements?.find(f => spaces.has(f.id) && ["core", "stair", "lift"].includes(f.type)) ||
+    variant.corridors?.find(c => spaces.has(c.id));
   const targetBounds = targetRoom ? roomVisualBounds(targetRoom) : null;
   return targetBounds
     ? { x: targetBounds.minX + targetBounds.width / 2, y: targetBounds.minY + targetBounds.height / 2 }
@@ -4438,16 +4878,22 @@ function renderRoomLabels(variant) {
   }
 
   const densePlan = countOf(variant.rooms) > 14;
+  const apartment = isDwellingInput(state.input);
   (variant.rooms || []).forEach((room) => {
     const points = room.polygon ? room.polygon.points || [] : [];
     const bounds = roomVisualBounds(room) || boundsOfPoints(points);
-    if (!shouldShowRoomLabel(room, bounds, densePlan)) {
+    if (!shouldShowRoomLabel(room, bounds, densePlan) && !(apartment && bounds && Math.min(bounds.width, bounds.height) >= 1.15)) {
       return;
     }
 
-    const centerX = bounds.minX + bounds.width / 2;
-    const centerY = bounds.minY + bounds.height / 2;
-    const fontSize = roomLabelFontSize(bounds, densePlan);
+    const name = room.planLabel || planRoomLabelName(room);
+    const minSpan = Math.min(bounds.width, bounds.height);
+    const showMeta = apartment ? minSpan >= 1.8 : densePlan ? minSpan >= 2.1 : minSpan >= 2.8;
+    const size = apartment ? Math.min(0.315, (bounds.width - 0.36) / (name.length * 0.7)) : roomLabelFontSize(bounds, densePlan);
+    const position = usesDwellingFit(room)
+      ? dwellingLabelPosition(room, dwellingFit(room, variant), name, size, showMeta)
+      : { x: bounds.minX + bounds.width / 2, y: bounds.minY + bounds.height / 2, font: size, meta: showMeta };
+    const { x: centerX, y: centerY, font: fontSize } = position;
     const text = svgEl("text", {
       class: "svg-label room-label",
       "data-room-ref": String(room.id || ""),
@@ -4457,13 +4903,13 @@ function renderRoomLabels(variant) {
       "font-size": formatNumber(fontSize, 2)
     });
     const title = svgEl("tspan", { x: round(centerX), dy: 0 });
-    title.textContent = densePlan ? compactRoomLabel(room) : planRoomLabelName(room);
+    title.textContent = apartment ? name : densePlan ? compactRoomLabel(room) : planRoomLabelName(room);
+    if (position.titleWidth) {
+      title.setAttribute("textLength", formatNumber(position.titleWidth, 3));
+      title.setAttribute("lengthAdjust", "spacingAndGlyphs");
+    }
     text.appendChild(title);
-    const minSpan = Math.min(bounds.width, bounds.height);
-    // Small wet rooms keep only their name: a dimension line under "KITCHEN"
-    // in a 2.7 m room collides with the counter fixtures and reads as noise.
-    const showMeta = densePlan ? minSpan >= 2.1 : minSpan >= 2.8;
-    if (showMeta) {
+    if (position.meta) {
       const meta = svgEl("tspan", {
         class: "room-label-meta",
         x: round(centerX),
@@ -4472,7 +4918,7 @@ function renderRoomLabels(variant) {
       const areaValue = Number(room && room.area);
       // Dense plans get a compact area line (e.g. "6.5 m2"); sparse plans get the
       // fuller W x D dimension string, which has room to breathe.
-      meta.textContent = densePlan && Number.isFinite(areaValue) && areaValue > 0
+      meta.textContent = (apartment || densePlan) && Number.isFinite(areaValue) && areaValue > 0
         ? `${formatNumber(areaValue, 1)} m²`
         : roomDimensionText(room, bounds, 2);
       text.appendChild(meta);
@@ -4570,7 +5016,7 @@ function roomCategoryClass(room) {
   }
   if (type.includes("utility") || type.includes("storage") || type.includes("store") ||
     type.includes("laundry") || type.includes("pooja") || type.includes("puja") ||
-    type.includes("prayer") || type.includes("foyer")) {
+    type.includes("prayer") || type.includes("foyer") || type === "hall") {
     return "room-service";
   }
   return "room-general";
@@ -4638,6 +5084,7 @@ function handleCanvasAction(action) {
       state.viewMode = "plan";
     }
     state.editMode = !state.editMode;
+    if (state.editMode) { setReviewTab("summary"); }
     state.dragEdit = null;
     // The user's selection survives the mode switch — entering edit mode to
     // resize the room you just picked must not yank focus to the floorplate.
@@ -5172,7 +5619,7 @@ function handleEditorKeyDown(event) {
   }
 }
 
-function nudgeSelection(direction, step, recordUndo) {
+function nudgeSelection(direction, step, recordUndo, size = null) {
   if (state.busy || state.previewStale || state.inputDirty) {
     setStatus(state.busy ? "Finish the active check first" : "Generate a current plan before editing");
     return;
@@ -5206,8 +5653,12 @@ function nudgeSelection(direction, step, recordUndo) {
         }))
     : [];
   const edges = collectBoundaryEdges(variant, kind, id, bounds, childRooms, floorBounds);
-  const raw = translateBoundsWithin(bounds, direction[0] * step, direction[1] * step, floorBounds);
-  const next = clampBoundsToEdges(raw, bounds, edges, "move");
+  const raw = size ? resizedRoomBounds(bounds, size) : translateBoundsWithin(bounds, direction[0] * step, direction[1] * step, floorBounds);
+  const next = clampBoundsToEdges(raw, bounds, edges, size ? "resize" : "move");
+  if (size && (Math.abs(next.width - size.width) > 0.0009 || Math.abs(next.height - size.height) > 0.0009)) {
+    setStatus("The requested room size would cross a fixed edge or another room.");
+    return;
+  }
   const nextPoints = remapPolygon(points, bounds, next);
   if (!isLiveGeometryAllowed(nextPoints)) {
     setStatus("Move blocked by the floorplate, a void, or a fixed obstacle");
@@ -5240,6 +5691,7 @@ function nudgeSelection(direction, step, recordUndo) {
   saveDraft();
   renderAll();
   setStatus(`${selectionKindLabel(kind)} @ ${formatNumber(next.minX, 1)}, ${formatNumber(next.minY, 1)} m`);
+  return true;
 }
 
 function handleEditorKeyUp(event) {
@@ -5481,6 +5933,7 @@ function selectionKindLabel(kind) {
 
 function renderSelectionInspector(output) {
   const detail = selectedElementDetails(output);
+  els.selectionInspector.closest("section").hidden = !detail;
   if (!detail) {
     els.selectionInspector.innerHTML = `
       <div class="empty-list">Select a plan element to inspect the inputs that drive it.</div>
@@ -5488,7 +5941,54 @@ function renderSelectionInspector(output) {
     return;
   }
 
-  els.selectionInspector.innerHTML = inspectorMarkup(detail);
+  const editRoom = detail.kind === "room" && state.editMode && usesDwellingFit(detail.item) && detail.bounds;
+  els.selectionInspector.innerHTML = editRoom
+    ? roomSizeControls(detail, selectedVariant(output)) + `<details><summary>Element details</summary>${inspectorMarkup(detail)}</details>`
+    : inspectorMarkup(detail);
+  els.selectionInspector.querySelector("form")?.addEventListener("submit", resizeRoomFromForm);
+}
+
+function roomSizeControls(detail, variant) {
+  const box = detail.bounds;
+  const plate = boundsOfPoints(state.input.floorplate.outer.points);
+  const directions = (low, high, min, max, negative, positive) =>
+    high < max - 0.001 ? positive : low > min + 0.001 ? negative : "";
+  const dx = directions(box.minX, box.maxX, plate.minX, plate.maxX, "w", "e");
+  const dy = directions(box.minY, box.maxY, plate.minY, plate.maxY, "s", "n");
+  const arrows = { w: "←", e: "→", s: "↓", n: "↑" };
+  const names = { w: "west", e: "east", s: "south", n: "north" };
+  const field = (axis, name, value, side) => `
+    <label class="field"><span>${name} m ${arrows[side] || ""}</span>
+      <input type="number" step="0.001" min="${geomMinDimension}" name="${axis}" value="${fieldNumber(value)}"
+        title="${side ? "Move the " + names[side] + " edge" : "Fixed exterior edges"}"
+        data-edge="${side}" ${side ? "required" : "readonly"}>
+    </label>`;
+  const name = detail.item.planLabel || displayRoomType(detail.item);
+  const problem = variant.validation?.checks?.find((c) => !c.passed && c.severity === "error");
+  return `
+    <form class="room-size">
+      <strong>${escapeHtml(name)} · ${formatNumber(detail.area, 2)} m²</strong>
+      <div class="field-grid">${field("width", "Width", box.width, dx)}${field("depth", "Depth", box.height, dy)}</div>
+      ${problem ? `<span class="brief-problem" role="alert">${escapeHtml(problem.reason)}</span>` : ""}
+      <button type="submit" ${dx || dy ? "" : "disabled"}>Resize and check</button>
+    </form>`;
+}
+
+function resizedRoomBounds(start, size) {
+  const next = { ...start };
+  if (size.dx === "e") next.maxX = round(start.minX + size.width);
+  if (size.dx === "w") next.minX = round(start.maxX - size.width);
+  if (size.dy === "n") next.maxY = round(start.minY + size.height);
+  if (size.dy === "s") next.minY = round(start.maxY - size.height);
+  return next;
+}
+
+function resizeRoomFromForm(event) {
+  event.preventDefault();
+  const { width, depth } = event.currentTarget.elements;
+  const size = { width: width.valueAsNumber, height: depth.valueAsNumber, dx: width.dataset.edge, dy: depth.dataset.edge };
+  if (state.selection?.kind !== "room" || !Number.isFinite(size.width) || !Number.isFinite(size.height)) return;
+  if (nudgeSelection([0, 0], 0, true, size)) { void runEngine(true); }
 }
 
 function selectedElementDetails(output) {
@@ -5939,7 +6439,7 @@ function inspectorMarkup(detail) {
     rows.push(["Length", `${formatNumber(detail.length, 1)} m`]);
     rows.push(["External", compactExternalId(detail.item.externalId || "")]);
   } else if (detail.kind === "door") {
-    rows.push(["Kind", displayUnitType(detail.item.type || "door")]);
+    rows.push(["Kind", displayUnitType(detail.item.kind || detail.item.type || "door")]);
     rows.push(["Width", `${formatNumber(detail.item.width || 0.9, 2)} m`]);
     rows.push(["Host wall", detail.item.hostWall || "-"]);
     rows.push(["Connects", (detail.item.connectsSpaces || []).join(", ") || "-"]);
@@ -8036,7 +8536,14 @@ function renderMetrics(output) {
     : floorplate
       ? formatNumber(floorplate.usableArea / Math.max(1, floorplate.grossArea), 3)
       : "-";
-  const rows = [
+  const rows = variant && isDwellingInput(state.input) ? [
+    ["Gross area", `${formatNumber(floorplate.grossArea, 1)} m²`],
+    ["Living", `${formatNumber(roomArea(variant, ["living", "living_sleeping"]), 1)} m²`],
+    ["Kitchen", `${formatNumber(roomArea(variant, ["kitchen"]), 1)} m²`],
+    ["Hall", `${formatNumber(roomArea(variant, ["foyer", "hall"]), 1)} m²`],
+    ["Rooms", String(variant.rooms.length)],
+    ["Checks", planTrustState(variant).validationPassed ? "Passed" : "Review"]
+  ] : [
     ["Status", variant ? friendlyStatus(variant.status) : output ? friendlyStatus(output.status) : "Ready"],
     ["Units", variant ? String(variant.units.length) : "-"],
     ["Sellable", metrics ? `${formatNumber(metrics.sellableArea, 1)} m²` : "-"],
@@ -8060,7 +8567,7 @@ function renderPlanTitleBlock(output) {
   }
 
   const variant = selectedVariant(output);
-  if (!variant || state.viewMode !== "plan") {
+  if (!variant || state.viewMode !== "plan" || isDwellingInput(state.input)) {
     block.hidden = true;
     block.innerHTML = "";
     return;
@@ -8194,8 +8701,21 @@ function renderVariants(output) {
         ? '<div class="variant-critique"><div class="empty-list">Recommendation and critique are Base/Stale after manual edits.</div></div>'
         : renderVariantCritique(critiqueData, isFlagged)}
     `;
+    if (isDwellingInput(state.input)) {
+      const plan = hasEdits ? applyGeometryOverrides(variant) : variant;
+      const entry = plan.doorsOpenings.find((door) => door.connectsSpaces.includes("outside"));
+      const edge = entry ? closestPointSide(entry.location, boundsOfPoints(state.input.floorplate.outer.points)) : "";
+      const side = { top: "North", left: "West", bottom: "South", right: "East" }[edge] || "";
+      const size = (types) => formatNumber(roomArea(plan, types), 1);
+      const badge = hasEdits ? (trust.validationPassed ? "Edited" : "Check edits") : variant.validation.passed ? "Valid" : "Review";
+      item.classList.add("apartment-card");
+      item.innerHTML = `${variantThumbnailSvg(plan, state.input)}
+        <div><strong>Option ${index + 1}</strong><span class="pill ${trust.validationPassed ? "valid" : "review"}">${badge}</span>
+        <p>${side} entrance</p><p>Living ${size(["living", "living_sleeping"])} m² · Hall ${size(["foyer", "hall"])} m²</p></div>`;
+    }
     item.addEventListener("click", () => {
       state.selectedVariantId = variant.variantId;
+      saveDraft();
       // Same reset the dropdown applies: a fresh variant starts at fit view.
       state.zoom = 1;
       state.panX = 0;
@@ -8523,7 +9043,10 @@ function renderExportSummary(output) {
   const hypergraphSummary = summarizeHypergraph(hypergraph);
   const hypergraphValidation = hypergraphValidationSummary(variant);
   const validation = summarizeValidation(variant);
-  const exportReady = trust.productionReady;
+  const exportReady = trust.validationPassed && !state.inputDirty && !state.previewStale;
+  const instruction = state.previewStale || state.inputDirty || !variant ? "Generate a current plan first."
+    : trust.hasEdits && !trust.validationCurrent ? "Run checks to export your edits."
+      : "Resolve blocking issues in QA first.";
   const schema = output.metadata ? output.metadata.schemaVersion : "-";
   const layers = output.metadata && output.metadata.layers ? Object.keys(output.metadata.layers).length : 0;
   const rhinoSummary = variant
@@ -8531,12 +9054,29 @@ function renderExportSummary(output) {
     : "Generate a variant first";
 
   els.exportSummary.innerHTML = `
-    <div>
-      <span>Export Ready</span>
-      <strong>${escapeHtml(variant
-        ? `${exportReady ? "Yes" : "No"} · ${variant.variantId} · ${validation.label}`
-        : "No · generate a variant first")}</strong>
+    <div class="drawing-status">
+      <span>Checked geometry · ${exportReady ? "Yes" : "No"}</span>
+      <strong>${escapeHtml(exportReady ? `${variant.variantId} · ${validation.label}${trust.hasEdits ? " · edited" : ""}` : instruction)}</strong>
     </div>
+    <button class="drawing-file" type="button" data-export-action="download-ifc">
+      <b>IFC</b><span><strong>Building model</strong>Revit and Vectorworks · IFC2X3</span>
+    </button>
+    <button class="drawing-file" type="button" data-export-action="download-dxf">
+      <b>DXF</b><span><strong>2D drawing</strong>Layered CAD · 1:1 in metres</span>
+    </button>
+    <button class="drawing-file" type="button" data-export-action="download-model">
+      <b>JSON</b><span><strong>Building data</strong>Wall axes, openings and spaces</span>
+    </button>
+    <button class="drawing-file" type="button" data-export-action="print-sheet">
+      <b>A3</b><span><strong>Print or save PDF</strong>Scaled plan and area schedule</span>
+    </button>
+    <button class="drawing-file" type="button" data-export-action="save-svg">
+      <b>SVG</b><span><strong>Vector drawing</strong>Current preview</span>
+    </button>
+    <p id="fileStatus" role="status"></p>
+    <button type="button" data-export-action="download-json">Download plan report</button>
+    <details class="advanced-details export-technical">
+      <summary>Adapters and source data</summary>
     <div>
       <span>Rhino / Grasshopper</span>
       <strong>${escapeHtml(rhinoSummary)}</strong>
@@ -8547,17 +9087,14 @@ function renderExportSummary(output) {
       <strong>${escapeHtml(variant ? `${countExternalIds(variant)} stable external ids` : "No element ids yet")}</strong>
       <button type="button" data-export-action="copy-ifc">Copy BIM JSON</button>
     </div>
-    <div>
-      <span>SVG / Report</span>
-      <strong>${els.planSvg.childElementCount ? "Preview SVG can be saved" : "No preview to save"}</strong>
-      <button type="button" data-export-action="save-svg">Save SVG</button>
-    </div>
+
     <div>
       <span>Engine JSON</span>
       <strong>${escapeHtml(trust.hasEdits ? "Studio edited-plan JSON · derived graph data stale" :
         hypergraph ? "Machine-readable engine result available" : "Validation-only output")}</strong>
       <button type="button" data-export-action="copy-json">Copy JSON</button>
     </div>
+    </details>
     <details class="advanced-details export-technical">
       <summary>Technical contract</summary>
       <div>
@@ -8586,6 +9123,52 @@ function renderExportSummary(output) {
   `;
 }
 
+const exchangeFormats = new Map([
+  ["download-ifc", "ifc"], ["download-dxf", "dxf"], ["download-model", "model"]
+]);
+
+async function downloadDrawing(format) {
+  const raw = selectedVariantRaw(previewOutput(state.response?.output));
+  if (!raw || state.busy || state.previewStale || state.inputDirty || !planTrustState(raw).validationPassed) {
+    setStatus("Run checks on the current plan before downloading.");
+    return;
+  }
+  const id = raw.variantId;
+  const signature = geometryEditSignature(id);
+  const revision = state.inputRevision;
+  const run = ++state.runSerial;
+  const variant = clone(applyGeometryOverrides(raw, true));
+  delete variant.topology;
+  const notify = (message) => {
+    const status = document.getElementById("fileStatus");
+    if (status) { status.textContent = message; }
+    setStatus(message);
+  };
+  state.busyRunId = run;
+  setBusy(true, "Checking drawing");
+  try {
+    const response = await fetch(`/api/export/${format}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ input: state.input, variant })
+    });
+    const text = await response.text();
+    if (!response.ok) { throw new Error(httpErrorMessage(response, text)); }
+    if (run !== state.runSerial || revision !== state.inputRevision ||
+        id !== state.selectedVariantId || signature !== geometryEditSignature(id)) {
+      notify("Plan changed. Download again to use the current selection.");
+      return;
+    }
+    const filename = `floor-plan-${id.replace(/[^a-z0-9_-]/gi, "-")}.${format === "model" ? "model.json" : format}`;
+    downloadText(filename, text, response.headers.get("Content-Type") || "application/octet-stream");
+    notify(`Downloaded ${filename}`);
+  } catch (error) {
+    notify(`Download failed · ${error.message}`);
+  } finally {
+    finishEngineRun(run);
+  }
+}
+
 function handleExportAction(event) {
   const button = event.target.closest("[data-export-action]");
   if (!button) {
@@ -8598,6 +9181,14 @@ function handleExportAction(event) {
 
   const action = button.getAttribute("data-export-action");
   const output = currentVisualOutput();
+  if (action === "print-sheet") {
+    printPlanSheet(output);
+    return;
+  }
+  if (exchangeFormats.has(action)) {
+    void downloadDrawing(exchangeFormats.get(action));
+    return;
+  }
   const rawOutputActions = new Set(["download-json", "copy-json", "save-svg"]);
   const variantRequiredActions = new Set(["copy-rhino", "copy-ifc", "copy-hypergraph", "download-hypergraph"]);
   const generatedAction = rawOutputActions.has(action) || variantRequiredActions.has(action);
@@ -8797,7 +9388,7 @@ function renderError(code, message) {
     variants: [],
     diagnostics: [{ severity: "error", code, message, sourceId: "web" }],
     metadata: {
-      schemaVersion: "1.2",
+      schemaVersion: "1.3",
       floorplate: null
     }
   };
@@ -8811,7 +9402,8 @@ function renderError(code, message) {
 }
 
 function selectedVariant(output) {
-  return applyGeometryOverrides(selectedVariantRaw(output));
+  // currentVisualOutput has already applied all edits to the drawing.
+  return selectedVariantRaw(output);
 }
 
 function selectedVariantRaw(output) {
@@ -8881,6 +9473,7 @@ function applyGeometryOverrides(variant, forValidation = false) {
     // validation endpoint must receive the original candidate status or its
     // candidate_generated check fails before examining edited geometry.
     status: forValidation ? variant.status : "failed",
+    windows: undefined,
     units,
     rooms,
     corridors: (overrideItems(variant.corridors, "corridor") || []).map((corridor) => {
@@ -8938,6 +9531,7 @@ function applyGeometryOverrides(variant, forValidation = false) {
   const validationCurrent = validationResult && validationResult.signature === geometryEditSignature(variant.variantId);
   if (!forValidation && validationCurrent) {
     result.validation = clone(validationResult.validation);
+    result.windows = validationResult.windows;
     result.metrics = clone(validationResult.metrics || result.metrics);
     result.status = validationResult.status || (result.validation.passed ? "valid" : "failed");
     return result;
@@ -9183,6 +9777,23 @@ function variantThumbnailSvg(variant, input) {
     polygons.push(thumbPolygon(input.floorplate.outer.points, "thumb-boundary"));
   }
   (variant.units || []).forEach((unit) => polygons.push(thumbPolygon(unit.polygon.points, `thumb-unit thumb-${unit.type || "unit"}`)));
+  if (isDwellingInput(input)) {
+    (variant.rooms || []).forEach((room) => {
+      polygons.push(thumbPolygon(room.polygon.points, `thumb-room ${roomCategoryClass(room)}`));
+    });
+    (variant.doorsOpenings || []).forEach((door) => {
+      const wall = variant.walls.find((item) => item.id === door.hostWall);
+      const dir = wallDirection(wall);
+      if (!dir) { return; }
+      const { x, y } = door.location;
+      const dx = dir.ux * door.width / 2;
+      const dy = dir.uy * door.width / 2;
+      polygons.push(`<path class="thumb-gap" d="M${x - dx} ${y - dy} L${x + dx} ${y + dy}"/>`);
+      if (door.connectsSpaces.includes("outside")) {
+        polygons.push(`<circle class="thumb-entry" cx="${Number(x)}" cy="${Number(y)}" r=".36"/>`);
+      }
+    });
+  }
   (variant.corridors || []).forEach((corridor) => polygons.push(thumbPolygon(corridor.polygon.points, "thumb-corridor")));
   if (input && Array.isArray(input.fixedElements)) {
     input.fixedElements.forEach((fixed) => {
@@ -9350,7 +9961,7 @@ function buildPlanArtifact(output) {
   return {
     schemaVersion: "studio-edited-plan-1.0",
     projectId: output.projectId || "",
-    baseEngineSchemaVersion: output.metadata ? output.metadata.schemaVersion : "1.2",
+    baseEngineSchemaVersion: output.metadata ? output.metadata.schemaVersion : "1.3",
     variant,
     trust: {
       state: trust.validationCurrent ? trust.validationPassed ? "validated-geometry" : "invalid" : "manual-unvalidated",
@@ -9391,6 +10002,12 @@ function saveSvg() {
     return;
   }
 
+  const xml = new XMLSerializer().serializeToString(drawingSvg());
+  downloadText("floor-plan-preview.svg", xml, "image/svg+xml");
+  setStatus("SVG saved");
+}
+
+function drawingSvg() {
   const cloneSvg = els.planSvg.cloneNode(true);
   cloneSvg.setAttribute("xmlns", "http://www.w3.org/2000/svg");
   // Editor chrome is for the live canvas only — a saved drawing carries the
@@ -9410,9 +10027,7 @@ function saveSvg() {
   cloneSvg.querySelectorAll(liveOnlySelectors.join(", "))
     .forEach((node) => node.remove());
   cloneSvg.insertBefore(svgStyleElement(), cloneSvg.firstChild);
-  const xml = new XMLSerializer().serializeToString(cloneSvg);
-  downloadText("floor-plan-preview.svg", xml, "image/svg+xml");
-  setStatus("SVG saved");
+  return cloneSvg;
 }
 
 function svgStyleElement() {
@@ -9462,6 +10077,7 @@ function svgStyleElement() {
     .room-balcony{fill:#f3f6f1}
     .room-service,.room-general{fill:#f4f4f2}
     .wall{fill:${ink900};stroke:none}
+    .wall-balcony_guard{fill:#fff;stroke:${ink900};stroke-width:0.022}
     .wall-exterior,.wall-unit_boundary,.wall-unit_demising{fill:#1a1f24}
     .wall-backdrop{fill:none;stroke:#ffffff}
     .window-break{fill:#ffffff;stroke:none}
@@ -9492,7 +10108,7 @@ function svgStyleElement() {
     .svg-label{fill:${ink900};paint-order:stroke;stroke:rgba(255,255,255,0.85);stroke-width:0.09;stroke-linejoin:round}
     .unit-label{fill:${ink300};stroke:rgba(255,255,255,0.6);stroke-width:0.06;font-weight:800}
     .room-label{fill:${ink900};stroke:rgba(255,255,255,0.92);stroke-width:0.1;font-weight:650;letter-spacing:0.07em}
-    .room-label-meta{fill:${ink500};font-weight:560;letter-spacing:0.02em}
+    .room-label-meta{fill:${ink700};font-size:0.82em;font-weight:560;letter-spacing:0.02em}
     .dimension-line,.dimension-tick{fill:none;stroke:${ink300};stroke-width:0.04}
     .dimension-tick{stroke:${ink500}}
     .dimension-witness{fill:none;stroke:${ink150};stroke-width:0.03}
@@ -9726,10 +10342,12 @@ function polygonArea(points) {
     return 0;
   }
 
-  const sum = valid.reduce((total, point, index) => {
-    const next = valid[(index + 1) % valid.length];
-    return total + Number(point.x) * Number(next.y) - Number(next.x) * Number(point.y);
-  }, 0);
+  const { x, y } = valid[0];
+  let sum = 0;
+  for (let i = 1; i + 1 < valid.length; ++i) {
+    const a = valid[i], b = valid[i + 1];
+    sum += (a.x - x) * (b.y - y) - (b.x - x) * (a.y - y);
+  }
   return Math.abs(sum) / 2;
 }
 
@@ -9843,6 +10461,7 @@ function humanizeCode(value) {
 }
 
 function displayUnitType(value) {
+  if (value === "guest_wc") { return "Guest WC"; }
   return humanizeCode(value || "unit");
 }
 
@@ -9858,8 +10477,9 @@ function shortUnitType(value) {
       return "Studio";
     case "one_bed":
       return "1BR";
-    case "two_bed":
-      return "2BR";
+    case "two_bed": return "2BR";
+    case "three_bed": return "3BR";
+    case "four_bed": return "4BR";
     default:
       return displayUnitType(value);
   }
@@ -9906,7 +10526,9 @@ function handleTopNavAction(action) {
   switch (action) {
     case "edit":
       navigateToHash("#plan");
+      state.viewMode = "plan";
       state.editMode = true;
+      setReviewTab("summary");
       state.canvasTool = "select";
       renderAll();
       setStatus("Edit mode on — drag a room to resize or move it");
@@ -10038,6 +10660,7 @@ function buildRhinoHandoffText() {
       corridors: variant.corridors || [],
       walls: variant.walls || [],
       doorsOpenings: variant.doorsOpenings || [],
+      windows: variant.windows || [],
       labels: variant.labels || []
     },
     hypergraph: variant.topology ? variant.topology.hypergraph : null,
@@ -10059,7 +10682,7 @@ function buildBimHandoffText() {
     project: state.input ? state.input.project : null,
     selectedVariant: variant.variantId,
     manualEdits: planTrustState(variant).hasEdits,
-    ifcGuidSource: "externalId",
+    ifcGuidSource: "Project ID, variant ID and typed element key",
     spaces: (variant.units || []).map((unit) => ({
       id: unit.id,
       type: unit.type,
@@ -10068,7 +10691,7 @@ function buildBimHandoffText() {
       roomCount: unit.rooms ? unit.rooms.length : 0
     })),
     validation: summarizeValidation(variant),
-    note: "This is an adapter-ready BIM payload. A dedicated IFC adapter should translate these stable ids and spaces into IFC entities."
+    note: "Summary for adapters. Download IFC for the storey, walls, openings and room geometry."
   }, null, 2);
 }
 

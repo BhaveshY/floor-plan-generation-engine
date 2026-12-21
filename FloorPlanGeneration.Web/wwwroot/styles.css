@@ -794,26 +794,10 @@ legend {
   display: none;
 }
 
-.ai-assist-toggle {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  cursor: pointer;
-}
-
-.ai-assist input[type="checkbox"] {
-  margin: 0;
-  accent-color: var(--teal);
-}
-
 .ai-assist select {
   font-size: 12px;
   padding: 2px 6px;
-  max-width: 96px;
-}
-
-.ai-assist select[hidden] {
-  display: none;
+  max-width: 184px;
 }
 
 /* --------------------------------------------------------------------------
@@ -2116,6 +2100,24 @@ textarea.dragging {
   padding: 0 14px 14px;
 }
 
+.room-size {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-md);
+}
+
+.room-size input[readonly] {
+  color: var(--muted);
+}
+
+.selection-inspector > details > summary {
+  font-weight: var(--fw-semibold);
+  padding: 4px 0;
+  cursor: pointer;
+}
+
 .inspector-card {
   border: 1px solid var(--hairline);
   border-radius: var(--radius-md);
@@ -3011,6 +3013,12 @@ pre {
   stroke: none;
   stroke-linejoin: miter;
   shape-rendering: geometricPrecision;
+}
+
+.wall-balcony_guard {
+  fill: #fff;
+  stroke: var(--ink-900);
+  stroke-width: 0.022;
 }
 
 .wall-exterior,
@@ -4421,4 +4429,237 @@ button:active:not(:disabled) {
 .area-summary-foot {
   margin: -2px 0 0;
   letter-spacing: 0.03em;
+}
+
+/* Working drawings keep the tool strip in its own row so it cannot cover
+   dimensions, the north arrow or selectable walls. */
+.workspace > *, .plan-panel > *, .panel-head > *, .preview-actions { min-width: 0; }
+.preview-frame:not([data-view-mode="model3d"]) {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  justify-items: center;
+  background-color: #edf0f1;
+  background-image: radial-gradient(rgba(60, 75, 86, .12) .7px, transparent .9px);
+  background-size: 15px 15px;
+}
+.preview-frame:not([data-view-mode="model3d"]) .canvas-tools {
+  position: relative;
+  inset: auto;
+  transform: none;
+  grid-row: 1;
+  max-width: calc(100% - 24px);
+  margin: 12px auto 0;
+  border-radius: 12px;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  box-shadow: var(--shadow-soft);
+}
+.preview-frame .canvas-tools button[data-canvas-action] {
+  flex: 0 0 32px;
+  min-width: 32px;
+  min-height: 32px;
+  padding: 0;
+  border-radius: 7px;
+}
+.canvas-tools .tool-divider, .canvas-tools .canvas-zoom { flex-shrink: 0; }
+#planSvg { min-height: 0; grid-row: 2; }
+#plan .preview-frame.is-stale::after,
+#plan .preview-frame.is-edit-mode::before { top: 62px; pointer-events: none; }
+#plan .preview-frame.is-stale.is-edit-mode::before { top: 98px; }
+.top-actions .primary, .prompt-generate {
+  background: var(--teal-strong);
+  border-color: var(--teal-strong);
+  box-shadow: none;
+}
+.top-actions .primary:hover:not(:disabled), .prompt-generate:hover:not(:disabled) {
+  background: var(--teal-hover);
+  transform: none;
+  box-shadow: var(--shadow-soft);
+}
+.brand h1 { font-size: 18px; }
+#setupForm fieldset { min-width: 0; }
+#setupForm .field-grid { grid-template-columns: repeat(2, minmax(0,1fr)); }
+#setupForm .stepper { border-radius: 8px; }
+#setupForm .stepper input { padding: 0; }
+#setupForm .field > span { font-size: 12px; }
+#setupForm select { padding-right: 22px; }
+#setupForm legend { color: var(--muted); }
+#setupForm .brief-prompt { min-height: 104px; font-size: 14px; line-height: 1.45; }
+.other-rooms { margin-top: 6px; }
+.other-rooms summary { cursor: pointer; color: var(--ink-soft); font-size: 12px; font-weight: 600; }
+.other-rooms[open] .field-grid { margin-top: 10px; }
+.area-summary { padding: 0 14px 8px; gap: 8px; }
+.area-summary .area-total { display: flex; align-items: baseline; justify-content: space-between; }
+.area-total strong { font-size: 22px; letter-spacing: -.025em; }
+.area-track { width: 100%; height: 7px; border-radius: 3px; }
+.area-track rect { fill: var(--teal); stroke: var(--panel); stroke-width: .25; }
+.area-track rect:nth-child(2) { fill: #58797c; }
+.area-track rect:nth-child(3) { fill: #b7a688; }
+.area-track rect:nth-child(4) { fill: #c4cbd0; }
+.area-breakdown > div { font-size: 12px; padding: 6px 0; }
+.area-breakdown small { display: inline-block; width: 36px; text-align: right; }
+.area-summary .area-breakdown span { font-size: 12px; color: var(--ink-soft); }
+.variant-list { max-height: none; overflow: visible; }
+.apartment-card.variant-item {
+  display: grid;
+  grid-template-columns: 39% 1fr;
+  align-items: center;
+  gap: 12px;
+  padding: 9px;
+  text-align: left;
+  border-radius: 10px;
+}
+.apartment-card .variant-thumb { width: 100%; height: 82px; background: var(--panel); border: none; }
+.apartment-card strong { font-size: 13px; }
+.apartment-card p { margin: 5px 0 0; font-size: 11px; color: var(--muted); font-weight: 500; line-height: 1.35; }
+.apartment-card .pill { font-size: 10px; margin-left: 6px; min-height: 18px; padding: 2px 6px; }
+.thumb-room { stroke: var(--ink-soft); stroke-width: .12; fill: #f0ede7; }
+.thumb-room.room-living { fill: #ffddbd; }
+.thumb-room.room-bathroom { fill: #d3e2e8; }
+.thumb-room.room-kitchen { fill: #dce5d8; }
+.thumb-room.room-service { fill: #fff; }
+.thumb-gap { stroke: white; stroke-width: .22; }
+.thumb-entry { fill: var(--teal-strong); }
+.apartment-studio .plan-panel .legend-row { display: none; }
+.apartment-studio .plan-panel .metrics-row { display: none; }
+.apartment-studio .room-label { letter-spacing: .035em; font-weight: 600; }
+.apartment-studio .room-label-meta { fill: var(--ink-soft); font-size: .82em; }
+.apartment-studio .room.room-living { fill: #f8efe3; }
+.apartment-studio .room.room-bathroom { fill: #e7eff3; }
+.apartment-studio .room.room-kitchen { fill: #edf1e8; }
+.apartment-studio .room.room-bedroom { fill: #faf8f4; }
+.apartment-studio .room.room-service { fill: #f3f4f3; }
+.apartment-studio #variantSelect { flex: 0 0 111px; }
+.plan-panel > .panel-head { padding: 12px 14px; flex-wrap: wrap; }
+.plan-panel .preview-actions { gap: 6px; justify-content: flex-start; }
+.plan-panel .mode-tabs { max-width: 100%; overflow-x: auto; }
+.plan-panel .mode-tabs button { font-size: 12px; min-height: 30px; white-space: nowrap; padding: 0 10px; }
+@media (min-width: 1101px) {
+  .workspace { grid-template-columns: minmax(269px, 20.5vw) minmax(0, 1fr) minmax(290px, 22vw); align-items: start; }
+  .workspace > .panel { height: calc(100dvh - 86px); min-height: 570px; max-height: none; }
+  .plan-panel { grid-template-rows: auto minmax(0, 1fr) auto auto; }
+  .preview-frame { min-height: 0; }
+  .review-panel { min-width: 0; }
+  .apartment-studio .plan-panel > .panel-head > div:first-child { display: none; }
+  .apartment-studio .preview-actions { width: 100%; justify-content: space-between; }
+}
+@media (min-width: 1101px) and (max-width: 1460px) {
+  .plan-panel .mode-tabs button { padding: 0 7px; font-size: 11px; }
+  .plan-panel .preview-actions #variantSelect { flex: 0 1 101px; }
+  .plan-panel #saveSvgBtn { padding: 0 8px; }
+}
+@media (max-width: 920px) {
+  .topbar { gap: 8px; padding: 12px; }
+  .top-nav, .top-actions { justify-content: space-between; }
+  .top-nav .top-nav-action, .top-nav a { padding: 0 10px; }
+  .workspace { grid-template-columns: minmax(0, 1fr); }
+  .preview-frame:not([data-view-mode="model3d"]) .canvas-tools { flex-wrap: nowrap; justify-content: flex-start; }
+  .preview-frame { height: min(74dvh, 640px); min-height: 370px; }
+  .plan-panel > .panel-head { padding: 10px; }
+  .plan-panel > .panel-head > div:first-child { display: none; }
+  .preview-actions { width: 100%; }
+  .plan-panel .mode-tabs button { flex-shrink: 0; }
+}
+
+.export-summary .drawing-file {
+  display: grid;
+  grid-template-columns: 48px 1fr 18px;
+  align-items: center;
+  gap: 10px;
+  padding: 11px;
+  text-align: left;
+  height: auto;
+  min-height: 65px;
+  white-space: normal;
+}
+.drawing-file b {
+  display: grid;
+  place-items: center;
+  font-size: 11px;
+  height: 36px;
+  border-radius: 6px;
+  background: var(--teal-tint);
+  color: var(--teal-deep);
+}
+.export-summary .drawing-file strong {
+  margin: 0 0 3px;
+  color: var(--ink);
+  font-size: 14px;
+}
+.export-summary .drawing-file span {
+  font-weight: 450;
+  font-size: 12px;
+}
+.drawing-file::after { content: "↓"; font-size: 19px; }
+.drawing-file:hover:enabled { border-color: var(--teal); }
+#fileStatus { margin: 0; font-size: 12px; overflow-wrap: anywhere; }
+#fileStatus:empty { display: none; }
+.area-summary .area-breakdown { justify-content: stretch; grid-template-columns: minmax(0, 1fr); }
+.area-summary .area-breakdown strong { white-space: nowrap; }
+.export-summary .drawing-file span { letter-spacing: normal; text-transform: none; }
+.viewer-toolbar button { white-space: nowrap; }
+@media (max-width: 640px) {
+  .top-nav { display: grid; grid-template-columns: 1.3fr .8fr 1fr 1fr; gap: 2px; }
+  .top-nav .top-nav-action, .top-nav a { padding: 0 4px; white-space: nowrap; justify-content: center; }
+  .plan-panel .preview-actions { display: grid; grid-template-columns: minmax(0, 1fr) 1fr; }
+  .plan-panel .preview-actions #variantSelect { width: 100%; }
+  .plan-panel .mode-tabs { grid-template-columns: 1fr .8fr 1fr 1.1fr 1.2fr; }
+  .plan-panel .mode-tabs button { font-size: clamp(9px, 2.85vw, 12px); padding: 0 2px; }
+  .plan-panel { grid-template-rows: auto auto auto auto; }
+  .preview-frame { height: clamp(355px, 112vw, 490px); min-height: 0; }
+  .preview-frame #planSvg { min-height: 0; }
+  .preview-frame .canvas-tools { margin-top: 6px; gap: 3px; }
+  .preview-frame .canvas-tools .tool-divider { display: none; }
+  .apartment-studio #planSvg .room-label { display: inline; }
+  .apartment-studio #planSvg .room-label-meta { display: none; }
+  .viewer-toolbar { width: max-content; max-width: calc(100% - 14px); }
+  .viewer-toolbar button { width: auto; }
+  .viewer-hint { display: none; }
+}
+/* Non-scaling strokes use screen pixels, independent of the model scale. */
+.dimension-line, .dimension-tick { stroke-width: 1px; }
+.dimension-witness { stroke-width: .8px; }
+.scale-bar-line, .scale-bar-tick { stroke-width: 1.35px; }
+.dimension-guides { pointer-events: none; }
+.brief-problem {
+  padding: 10px 12px;
+  margin: 0;
+  background: var(--rose-soft);
+  border-left: 3px solid var(--rose);
+  color: #84243b;
+  line-height: 1.5;
+  font-size: 13px;
+}
+.project-files { display: flex; gap: 5px; flex: 0 0 auto; }
+.project-files button { font-size: 12px; min-height: 31px; padding: 0 9px; }
+.setup-panel .panel-head > div:first-child { flex: 1 1 auto; overflow: hidden; }
+#setupSubtitle { text-overflow: ellipsis; white-space: nowrap; overflow: hidden; }
+.apartment-studio label:has(#corridorSpine), .apartment-studio label:has(#driftToMargin),
+.apartment-studio label:has(#usePortfolioPriors) { display: none; }
+
+#printSheet { display: none; }
+
+@page { size: A3 landscape; margin: 0; }
+
+@media print {
+  html:has(#printSheet), body:has(#printSheet) {
+    margin: 0;
+    padding: 0;
+    min-height: 0;
+    background: white;
+    display: block;
+    overflow: visible;
+  }
+
+  body:has(#printSheet) > :not(#printSheet) { display: none !important; }
+  #printSheet {
+    position: absolute;
+    inset: 0 auto auto 0;
+    display: block;
+    width: 420mm;
+    height: 296mm;
+    overflow: hidden;
+    line-height: 0;
+    print-color-adjust: exact;
+  }
 }

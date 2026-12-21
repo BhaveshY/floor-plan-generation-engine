@@ -26,7 +26,7 @@ namespace FloorPlanGeneration.Tests
 
             Assert.Equal("succeeded", output.Status);
             Assert.NotNull(output.Metadata);
-            Assert.Equal("1.2", output.Metadata.SchemaVersion);
+            Assert.Equal("1.3", output.Metadata.SchemaVersion);
             Assert.Equal(1234, output.Metadata.Seed);
             Assert.Equal(4, output.Metadata.GenerationSettings.VariantCount);
             Assert.Equal("balanced", output.Metadata.GenerationSettings.Strictness);
@@ -770,7 +770,7 @@ namespace FloorPlanGeneration.Tests
                 manifest.RootElement.GetProperty("samples").EnumerateArray(),
                 sample => sample.GetProperty("name").GetString() == "rectangular-core");
             Assert.Equal(
-                "https://bhaveshy.github.io/floor-plan-generation-engine/schemas/1.2/floor-plan-engine-input.schema.json",
+                "https://bhaveshy.github.io/floor-plan-generation-engine/schemas/1.3/floor-plan-engine-input.schema.json",
                 manifest.RootElement.GetProperty("schemas").GetProperty("input").GetString());
             Assert.Contains(
                 manifest.RootElement.GetProperty("automationNotes").EnumerateArray(),
@@ -1710,14 +1710,8 @@ namespace FloorPlanGeneration.Tests
         [Fact]
         public void MultiUnitMode_FurnitureMinimumsOff_GeometryIsByteIdenticalToFrozenBaseline()
         {
-            // Byte-identity contract: with ApplyFurnitureMinimums off, the multi-unit
-            // path must emit the exact full-precision geometry of the frozen baseline —
-            // the pre-Phase-1 engine, plus the two_bed unit-type normalization fix that
-            // gives canonical "two_bed" units their second bedroom. This pins a hash of
-            // every room polygon vertex at round-trip ("R") precision (not the 4-dp
-            // signatures), so even a sub-micron boundary drift on the opted-out path
-            // fails loudly — a tighter guard than the golden fixtures, covering the
-            // whole reachable multi-unit render.
+            // The baseline has the living room between the two bedrooms, so
+            // neither bedroom requires a route through another private room.
             EngineInput off = RectangularInput(seed: 1234, variantCount: 4);
             off.Rules.ApplyFurnitureMinimums = false;
 
@@ -1725,7 +1719,7 @@ namespace FloorPlanGeneration.Tests
 
             Assert.Equal("succeeded", output.Status);
             Assert.Equal(
-                "450759EF1EF063369FDDA10BDD7CC154AD7042DCD60B0DAD558BB15BD68E198A",
+                "3171FCBC0497955D3961E220614B377B37220FCB25BAAB4863E0608D71F4D6A1",
                 FullPrecisionGeometryHash(output));
         }
 

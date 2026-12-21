@@ -16,6 +16,11 @@ namespace FloorPlanGeneration.Generation
             Tolerance = 0.01;
         }
 
+        // Shared by the search, post-edit checks and derived glazing. The cleaned
+        // geometry and facade constraints are fixed for the duration of a run.
+        private List<PlanEdge> _daylightEdges;
+        public List<PlanEdge> DaylightEdges => _daylightEdges ?? (_daylightEdges = FacadeGlazing.DaylightEdges(this));
+
         public EngineInput Source { get; set; }
         public Polygon2 Floorplate { get; set; }
         public List<Polygon2> Holes { get; set; }

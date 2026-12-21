@@ -41,7 +41,9 @@ namespace FloorPlanGeneration.Geometry
                     return result;
                 }
 
-                Point2 point = new Point2(SnapNearZero(raw.X, tolerance), SnapNearZero(raw.Y, tolerance));
+                // Tolerance applies between vertices. A survey axis is not
+                // a snap target, and fixed entrances keep their exact position.
+                Point2 point = raw.Clone();
 
                 if (sanitized.Count > 0 && point.EqualsWithin(sanitized[sanitized.Count - 1], tolerance))
                 {
@@ -133,11 +135,6 @@ namespace FloorPlanGeneration.Geometry
                 Id = polygon.SourceId,
                 Points = polygon.ClosedVertices()
             };
-        }
-
-        private static double SnapNearZero(double value, double tolerance)
-        {
-            return Math.Abs(value) <= tolerance ? 0.0 : value;
         }
 
         private static int FindDuplicateIndex(List<Point2> points, Point2 point, double tolerance)

@@ -1,0 +1,603 @@
+{
+  "schemaVersion": "plan-studio-site-1.0",
+  "id": "district",
+  "name": "Garden district",
+  "buildings": [
+    {
+      "id": "B01",
+      "x": -16,
+      "y": 15,
+      "rotation": 90,
+      "baseElevation": -0.45,
+      "floorHeight": 2.9,
+      "levels": [
+        "mews-ground",
+        "mews-typical",
+        "mews-typical",
+        "mews-typical",
+        "mews-typical",
+        "mews-typical",
+        "mews-typical",
+        "mews-typical"
+      ]
+    },
+    {
+      "id": "B02",
+      "x": 0,
+      "y": 0,
+      "rotation": 0,
+      "baseElevation": 0,
+      "floorHeight": 3.05,
+      "levels": [
+        "terrace-ground",
+        "terrace-typical",
+        "terrace-typical",
+        "terrace-typical",
+        "terrace-typical",
+        "terrace-typical",
+        "terrace-typical",
+        "terrace-typical",
+        "terrace-typical"
+      ]
+    },
+    {
+      "id": "B03",
+      "x": 78,
+      "y": 0,
+      "rotation": 0,
+      "baseElevation": 0.45,
+      "floorHeight": 3.2,
+      "levels": [
+        "garden-ground",
+        "garden-typical",
+        "garden-typical",
+        "garden-typical",
+        "garden-typical",
+        "garden-typical",
+        "garden-typical",
+        "garden-typical",
+        "garden-typical",
+        "garden-typical"
+      ]
+    },
+    {
+      "id": "B04",
+      "x": 184,
+      "y": 45,
+      "rotation": 270,
+      "baseElevation": 0.9,
+      "floorHeight": 2.9,
+      "levels": [
+        "mews-ground",
+        "mews-typical",
+        "mews-typical",
+        "mews-typical",
+        "mews-typical",
+        "mews-typical",
+        "mews-typical",
+        "mews-typical",
+        "mews-typical",
+        "mews-typical",
+        "mews-typical"
+      ]
+    },
+    {
+      "id": "B05",
+      "x": 60,
+      "y": 60,
+      "rotation": 180,
+      "baseElevation": -0.45,
+      "floorHeight": 3.05,
+      "levels": [
+        "terrace-ground",
+        "terrace-typical",
+        "terrace-typical",
+        "terrace-typical",
+        "terrace-typical",
+        "terrace-typical",
+        "terrace-typical",
+        "terrace-typical",
+        "terrace-typical",
+        "terrace-typical",
+        "terrace-typical",
+        "terrace-typical"
+      ]
+    },
+    {
+      "id": "B06",
+      "x": 168,
+      "y": 60,
+      "rotation": 180,
+      "baseElevation": 0,
+      "floorHeight": 3.2,
+      "levels": [
+        "garden-ground",
+        "garden-typical",
+        "garden-typical",
+        "garden-typical",
+        "garden-typical",
+        "garden-typical",
+        "garden-typical",
+        "garden-typical"
+      ]
+    },
+    {
+      "id": "B07",
+      "x": -16,
+      "y": 99,
+      "rotation": 90,
+      "baseElevation": 0.45,
+      "floorHeight": 2.9,
+      "levels": [
+        "mews-ground",
+        "mews-typical",
+        "mews-typical",
+        "mews-typical",
+        "mews-typical",
+        "mews-typical",
+        "mews-typical",
+        "mews-typical",
+        "mews-typical"
+      ]
+    },
+    {
+      "id": "B08",
+      "x": 108,
+      "y": 84,
+      "rotation": 0,
+      "baseElevation": 0.9,
+      "floorHeight": 3.05,
+      "levels": [
+        "terrace-ground",
+        "terrace-typical",
+        "terrace-typical",
+        "terrace-typical",
+        "terrace-typical",
+        "terrace-typical",
+        "terrace-typical",
+        "terrace-typical",
+        "terrace-typical",
+        "terrace-typical"
+      ]
+    },
+    {
+      "id": "B09",
+      "x": 0,
+      "y": 84,
+      "rotation": 0,
+      "baseElevation": -0.45,
+      "floorHeight": 3.2,
+      "levels": [
+        "garden-ground",
+        "garden-typical",
+        "garden-typical",
+        "garden-typical",
+        "garden-typical",
+        "garden-typical",
+        "garden-typical",
+        "garden-typical",
+        "garden-typical",
+        "garden-typical",
+        "garden-typical"
+      ]
+    },
+    {
+      "id": "B10",
+      "x": 184,
+      "y": 129,
+      "rotation": 270,
+      "baseElevation": 0,
+      "floorHeight": 2.9,
+      "levels": [
+        "mews-ground",
+        "mews-typical",
+        "mews-typical",
+        "mews-typical",
+        "mews-typical",
+        "mews-typical",
+        "mews-typical",
+        "mews-typical",
+        "mews-typical",
+        "mews-typical",
+        "mews-typical",
+        "mews-typical"
+      ]
+    },
+    {
+      "id": "B11",
+      "x": 168,
+      "y": 144,
+      "rotation": 180,
+      "baseElevation": 0.45,
+      "floorHeight": 3.05,
+      "levels": [
+        "terrace-ground",
+        "terrace-typical",
+        "terrace-typical",
+        "terrace-typical",
+        "terrace-typical",
+        "terrace-typical",
+        "terrace-typical",
+        "terrace-typical"
+      ]
+    },
+    {
+      "id": "B12",
+      "x": 90,
+      "y": 144,
+      "rotation": 180,
+      "baseElevation": 0.9,
+      "floorHeight": 3.2,
+      "levels": [
+        "garden-ground",
+        "garden-typical",
+        "garden-typical",
+        "garden-typical",
+        "garden-typical",
+        "garden-typical",
+        "garden-typical",
+        "garden-typical",
+        "garden-typical"
+      ]
+    }
+  ],
+  "plans": {
+    "mews-ground": {
+      "project": {"id": "mews-ground", "name": "mews ground", "units": "m", "tolerance": 0.01, "seed": 343},
+      "floorplate": {
+        "outer": {
+          "id": "floorplate-01",
+          "points": [{"x": 0, "y": 0}, {"x": 30, "y": 0}, {"x": 30, "y": 18}, {"x": 0, "y": 18}, {"x": 0, "y": 0}]
+        },
+        "holes": []
+      },
+      "fixedElements": [
+        {
+          "id": "core-1",
+          "type": "core",
+          "blocksGeneration": true,
+          "polygon": {
+            "id": "core-1",
+            "points": [{"x": 12, "y": 0}, {"x": 18, "y": 0}, {"x": 18, "y": 8}, {"x": 12, "y": 8}, {"x": 12, "y": 0}]
+          }
+        }
+      ],
+      "access": {
+        "verticalCoreAccess": [{"x": 15, "y": 8}],
+        "corridorCenterlines": [{"id": "hall", "start": {"x": 0, "y": 9}, "end": {"x": 30, "y": 9}}],
+        "entryPoints": [{"x": 0, "y": 9}, {"x": 30, "y": 9}]
+      },
+      "facade": {"segments": [], "daylightCapableEdges": [], "nonDaylightEdges": []},
+      "program": {
+        "targetUnitTypes": [
+          {"type": "studio", "minArea": 38, "maxArea": 48, "targetCount": 3},
+          {"type": "one_bed", "minArea": 50, "maxArea": 70, "targetCount": 4},
+          {"type": "two_bed", "minArea": 68, "maxArea": 88, "targetCount": 1}
+        ],
+        "roomTypes": [
+          {"type": "bedroom", "minArea": 10, "minWidth": 2.7, "minDepth": 2.7, "requiresDaylight": true},
+          {"type": "living", "minArea": 14, "minWidth": 3, "minDepth": 3, "requiresDaylight": true},
+          {"type": "bathroom", "minArea": 3.5, "minWidth": 1.6, "minDepth": 2, "isWet": true}
+        ]
+      },
+      "rules": {
+        "minCorridorWidth": 2,
+        "minRoomWidth": 2.4,
+        "minRoomDepth": 2.4,
+        "doorWidth": 0.9,
+        "wetRoomAdjacencyPreferred": true,
+        "requireDaylightForBedrooms": true,
+        "requireDaylightForLiving": true,
+        "minUnitArea": 25
+      },
+      "generationSettings": {"layoutMode": "multi_unit", "variantCount": 2, "strictness": "strict"}
+    },
+    "mews-typical": {
+      "project": {"id": "mews-typical", "name": "mews typical", "units": "m", "tolerance": 0.01, "seed": 431},
+      "floorplate": {
+        "outer": {
+          "id": "floorplate-01",
+          "points": [{"x": 0, "y": 0}, {"x": 30, "y": 0}, {"x": 30, "y": 18}, {"x": 0, "y": 18}, {"x": 0, "y": 0}]
+        },
+        "holes": []
+      },
+      "fixedElements": [
+        {
+          "id": "core-1",
+          "type": "core",
+          "blocksGeneration": true,
+          "polygon": {
+            "id": "core-1",
+            "points": [{"x": 12, "y": 0}, {"x": 18, "y": 0}, {"x": 18, "y": 8}, {"x": 12, "y": 8}, {"x": 12, "y": 0}]
+          }
+        }
+      ],
+      "access": {
+        "verticalCoreAccess": [{"x": 15, "y": 8}],
+        "corridorCenterlines": [{"id": "hall", "start": {"x": 0, "y": 9}, "end": {"x": 30, "y": 9}}]
+      },
+      "facade": {"segments": [], "daylightCapableEdges": [], "nonDaylightEdges": []},
+      "program": {
+        "targetUnitTypes": [
+          {"type": "studio", "minArea": 38, "maxArea": 48, "targetCount": 3},
+          {"type": "one_bed", "minArea": 50, "maxArea": 70, "targetCount": 4},
+          {"type": "two_bed", "minArea": 68, "maxArea": 88, "targetCount": 1}
+        ],
+        "roomTypes": [
+          {"type": "bedroom", "minArea": 10, "minWidth": 2.7, "minDepth": 2.7, "requiresDaylight": true},
+          {"type": "living", "minArea": 14, "minWidth": 3, "minDepth": 3, "requiresDaylight": true},
+          {"type": "bathroom", "minArea": 3.5, "minWidth": 1.6, "minDepth": 2, "isWet": true}
+        ]
+      },
+      "rules": {
+        "minCorridorWidth": 2,
+        "minRoomWidth": 2.4,
+        "minRoomDepth": 2.4,
+        "doorWidth": 0.9,
+        "wetRoomAdjacencyPreferred": true,
+        "requireDaylightForBedrooms": true,
+        "requireDaylightForLiving": true,
+        "minUnitArea": 25
+      },
+      "generationSettings": {"layoutMode": "multi_unit", "variantCount": 2, "strictness": "strict"}
+    },
+    "terrace-ground": {
+      "project": {"id": "terrace-ground", "name": "terrace ground", "units": "m", "tolerance": 0.01, "seed": 356},
+      "floorplate": {
+        "outer": {
+          "id": "floorplate-01",
+          "points": [{"x": 0, "y": 0}, {"x": 60, "y": 0}, {"x": 60, "y": 18}, {"x": 0, "y": 18}, {"x": 0, "y": 0}]
+        },
+        "holes": []
+      },
+      "fixedElements": [
+        {
+          "id": "core-1",
+          "type": "core",
+          "blocksGeneration": true,
+          "polygon": {
+            "id": "core-1",
+            "points": [{"x": 12, "y": 0}, {"x": 18, "y": 0}, {"x": 18, "y": 8}, {"x": 12, "y": 8}, {"x": 12, "y": 0}]
+          }
+        },
+        {
+          "id": "core-2",
+          "type": "core",
+          "blocksGeneration": true,
+          "polygon": {
+            "id": "core-2",
+            "points": [{"x": 42, "y": 0}, {"x": 48, "y": 0}, {"x": 48, "y": 8}, {"x": 42, "y": 8}, {"x": 42, "y": 0}]
+          }
+        }
+      ],
+      "access": {
+        "verticalCoreAccess": [{"x": 15, "y": 8}, {"x": 45, "y": 8}],
+        "corridorCenterlines": [{"id": "hall", "start": {"x": 0, "y": 9}, "end": {"x": 60, "y": 9}}],
+        "entryPoints": [{"x": 0, "y": 9}, {"x": 60, "y": 9}]
+      },
+      "facade": {"segments": [], "daylightCapableEdges": [], "nonDaylightEdges": []},
+      "program": {
+        "targetUnitTypes": [
+          {"type": "studio", "minArea": 38, "maxArea": 48, "targetCount": 7},
+          {"type": "one_bed", "minArea": 50, "maxArea": 70, "targetCount": 6},
+          {"type": "two_bed", "minArea": 68, "maxArea": 88, "targetCount": 1},
+          {"type": "three_bed", "minArea": 92, "maxArea": 122, "targetCount": 1},
+          {"type": "four_bed", "minArea": 112, "maxArea": 147, "targetCount": 1}
+        ],
+        "roomTypes": [
+          {"type": "bedroom", "minArea": 10, "minWidth": 2.7, "minDepth": 2.7, "requiresDaylight": true},
+          {"type": "living", "minArea": 14, "minWidth": 3, "minDepth": 3, "requiresDaylight": true},
+          {"type": "bathroom", "minArea": 3.5, "minWidth": 1.6, "minDepth": 2, "isWet": true},
+          {"type": "hall", "minWidth": 1.35, "minDepth": 1.35}
+        ]
+      },
+      "rules": {
+        "minCorridorWidth": 2,
+        "minRoomWidth": 2.4,
+        "minRoomDepth": 2.4,
+        "doorWidth": 0.9,
+        "wetRoomAdjacencyPreferred": true,
+        "requireDaylightForBedrooms": true,
+        "requireDaylightForLiving": true,
+        "minUnitArea": 25
+      },
+      "generationSettings": {"layoutMode": "multi_unit", "variantCount": 2, "strictness": "strict"}
+    },
+    "terrace-typical": {
+      "project": {"id": "terrace-typical", "name": "terrace typical", "units": "m", "tolerance": 0.01, "seed": 444},
+      "floorplate": {
+        "outer": {
+          "id": "floorplate-01",
+          "points": [{"x": 0, "y": 0}, {"x": 60, "y": 0}, {"x": 60, "y": 18}, {"x": 0, "y": 18}, {"x": 0, "y": 0}]
+        },
+        "holes": []
+      },
+      "fixedElements": [
+        {
+          "id": "core-1",
+          "type": "core",
+          "blocksGeneration": true,
+          "polygon": {
+            "id": "core-1",
+            "points": [{"x": 12, "y": 0}, {"x": 18, "y": 0}, {"x": 18, "y": 8}, {"x": 12, "y": 8}, {"x": 12, "y": 0}]
+          }
+        },
+        {
+          "id": "core-2",
+          "type": "core",
+          "blocksGeneration": true,
+          "polygon": {
+            "id": "core-2",
+            "points": [{"x": 42, "y": 0}, {"x": 48, "y": 0}, {"x": 48, "y": 8}, {"x": 42, "y": 8}, {"x": 42, "y": 0}]
+          }
+        }
+      ],
+      "access": {
+        "verticalCoreAccess": [{"x": 15, "y": 8}, {"x": 45, "y": 8}],
+        "corridorCenterlines": [{"id": "hall", "start": {"x": 0, "y": 9}, "end": {"x": 60, "y": 9}}]
+      },
+      "facade": {"segments": [], "daylightCapableEdges": [], "nonDaylightEdges": []},
+      "program": {
+        "targetUnitTypes": [
+          {"type": "studio", "minArea": 38, "maxArea": 48, "targetCount": 7},
+          {"type": "one_bed", "minArea": 50, "maxArea": 70, "targetCount": 6},
+          {"type": "two_bed", "minArea": 68, "maxArea": 88, "targetCount": 1},
+          {"type": "three_bed", "minArea": 92, "maxArea": 122, "targetCount": 1},
+          {"type": "four_bed", "minArea": 112, "maxArea": 147, "targetCount": 1}
+        ],
+        "roomTypes": [
+          {"type": "bedroom", "minArea": 10, "minWidth": 2.7, "minDepth": 2.7, "requiresDaylight": true},
+          {"type": "living", "minArea": 14, "minWidth": 3, "minDepth": 3, "requiresDaylight": true},
+          {"type": "bathroom", "minArea": 3.5, "minWidth": 1.6, "minDepth": 2, "isWet": true},
+          {"type": "hall", "minWidth": 1.35, "minDepth": 1.35}
+        ]
+      },
+      "rules": {
+        "minCorridorWidth": 2,
+        "minRoomWidth": 2.4,
+        "minRoomDepth": 2.4,
+        "doorWidth": 0.9,
+        "wetRoomAdjacencyPreferred": true,
+        "requireDaylightForBedrooms": true,
+        "requireDaylightForLiving": true,
+        "minUnitArea": 25
+      },
+      "generationSettings": {"layoutMode": "multi_unit", "variantCount": 2, "strictness": "strict"}
+    },
+    "garden-ground": {
+      "project": {"id": "garden-ground", "name": "garden ground", "units": "m", "tolerance": 0.01, "seed": 369},
+      "floorplate": {
+        "outer": {
+          "id": "floorplate-01",
+          "points": [{"x": 0, "y": 0}, {"x": 90, "y": 0}, {"x": 90, "y": 18}, {"x": 0, "y": 18}, {"x": 0, "y": 0}]
+        },
+        "holes": []
+      },
+      "fixedElements": [
+        {
+          "id": "core-1",
+          "type": "core",
+          "blocksGeneration": true,
+          "polygon": {
+            "id": "core-1",
+            "points": [{"x": 12, "y": 0}, {"x": 18, "y": 0}, {"x": 18, "y": 8}, {"x": 12, "y": 8}, {"x": 12, "y": 0}]
+          }
+        },
+        {
+          "id": "core-2",
+          "type": "core",
+          "blocksGeneration": true,
+          "polygon": {
+            "id": "core-2",
+            "points": [{"x": 42, "y": 0}, {"x": 48, "y": 0}, {"x": 48, "y": 8}, {"x": 42, "y": 8}, {"x": 42, "y": 0}]
+          }
+        },
+        {
+          "id": "core-3",
+          "type": "core",
+          "blocksGeneration": true,
+          "polygon": {
+            "id": "core-3",
+            "points": [{"x": 72, "y": 0}, {"x": 78, "y": 0}, {"x": 78, "y": 8}, {"x": 72, "y": 8}, {"x": 72, "y": 0}]
+          }
+        }
+      ],
+      "access": {
+        "verticalCoreAccess": [{"x": 15, "y": 8}, {"x": 45, "y": 8}, {"x": 75, "y": 8}],
+        "corridorCenterlines": [{"id": "hall", "start": {"x": 0, "y": 9}, "end": {"x": 90, "y": 9}}],
+        "entryPoints": [{"x": 0, "y": 9}, {"x": 90, "y": 9}]
+      },
+      "facade": {"segments": [], "daylightCapableEdges": [], "nonDaylightEdges": []},
+      "program": {
+        "targetUnitTypes": [
+          {"type": "studio", "minArea": 38, "maxArea": 48, "targetCount": 9},
+          {"type": "one_bed", "minArea": 50, "maxArea": 70, "targetCount": 12},
+          {"type": "two_bed", "minArea": 68, "maxArea": 88, "targetCount": 3}
+        ],
+        "roomTypes": [
+          {"type": "bedroom", "minArea": 10, "minWidth": 2.7, "minDepth": 2.7, "requiresDaylight": true},
+          {"type": "living", "minArea": 14, "minWidth": 3, "minDepth": 3, "requiresDaylight": true},
+          {"type": "bathroom", "minArea": 3.5, "minWidth": 1.6, "minDepth": 2, "isWet": true}
+        ]
+      },
+      "rules": {
+        "minCorridorWidth": 2,
+        "minRoomWidth": 2.4,
+        "minRoomDepth": 2.4,
+        "doorWidth": 0.9,
+        "wetRoomAdjacencyPreferred": true,
+        "requireDaylightForBedrooms": true,
+        "requireDaylightForLiving": true,
+        "minUnitArea": 25
+      },
+      "generationSettings": {"layoutMode": "multi_unit", "variantCount": 2, "strictness": "strict"}
+    },
+    "garden-typical": {
+      "project": {"id": "garden-typical", "name": "garden typical", "units": "m", "tolerance": 0.01, "seed": 457},
+      "floorplate": {
+        "outer": {
+          "id": "floorplate-01",
+          "points": [{"x": 0, "y": 0}, {"x": 90, "y": 0}, {"x": 90, "y": 18}, {"x": 0, "y": 18}, {"x": 0, "y": 0}]
+        },
+        "holes": []
+      },
+      "fixedElements": [
+        {
+          "id": "core-1",
+          "type": "core",
+          "blocksGeneration": true,
+          "polygon": {
+            "id": "core-1",
+            "points": [{"x": 12, "y": 0}, {"x": 18, "y": 0}, {"x": 18, "y": 8}, {"x": 12, "y": 8}, {"x": 12, "y": 0}]
+          }
+        },
+        {
+          "id": "core-2",
+          "type": "core",
+          "blocksGeneration": true,
+          "polygon": {
+            "id": "core-2",
+            "points": [{"x": 42, "y": 0}, {"x": 48, "y": 0}, {"x": 48, "y": 8}, {"x": 42, "y": 8}, {"x": 42, "y": 0}]
+          }
+        },
+        {
+          "id": "core-3",
+          "type": "core",
+          "blocksGeneration": true,
+          "polygon": {
+            "id": "core-3",
+            "points": [{"x": 72, "y": 0}, {"x": 78, "y": 0}, {"x": 78, "y": 8}, {"x": 72, "y": 8}, {"x": 72, "y": 0}]
+          }
+        }
+      ],
+      "access": {
+        "verticalCoreAccess": [{"x": 15, "y": 8}, {"x": 45, "y": 8}, {"x": 75, "y": 8}],
+        "corridorCenterlines": [{"id": "hall", "start": {"x": 0, "y": 9}, "end": {"x": 90, "y": 9}}]
+      },
+      "facade": {"segments": [], "daylightCapableEdges": [], "nonDaylightEdges": []},
+      "program": {
+        "targetUnitTypes": [
+          {"type": "studio", "minArea": 38, "maxArea": 48, "targetCount": 9},
+          {"type": "one_bed", "minArea": 50, "maxArea": 70, "targetCount": 12},
+          {"type": "two_bed", "minArea": 68, "maxArea": 88, "targetCount": 3}
+        ],
+        "roomTypes": [
+          {"type": "bedroom", "minArea": 10, "minWidth": 2.7, "minDepth": 2.7, "requiresDaylight": true},
+          {"type": "living", "minArea": 14, "minWidth": 3, "minDepth": 3, "requiresDaylight": true},
+          {"type": "bathroom", "minArea": 3.5, "minWidth": 1.6, "minDepth": 2, "isWet": true}
+        ]
+      },
+      "rules": {
+        "minCorridorWidth": 2,
+        "minRoomWidth": 2.4,
+        "minRoomDepth": 2.4,
+        "doorWidth": 0.9,
+        "wetRoomAdjacencyPreferred": true,
+        "requireDaylightForBedrooms": true,
+        "requireDaylightForLiving": true,
+        "minUnitArea": 25
+      },
+      "generationSettings": {"layoutMode": "multi_unit", "variantCount": 2, "strictness": "strict"}
+    }
+  }
+}

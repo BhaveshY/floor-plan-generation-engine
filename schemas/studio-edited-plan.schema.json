@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://bhaveshy.github.io/floor-plan-generation-engine/schemas/1.0/studio-edited-plan.schema.json",
+  "$id": "https://bhaveshy.github.io/floor-plan-generation-engine/schemas/1.3/studio-edited-plan.schema.json",
   "title": "Floor Plan Studio Edited Plan",
   "description": "A manual geometry overlay with explicit validation and derived-data freshness state.",
   "type": "object",

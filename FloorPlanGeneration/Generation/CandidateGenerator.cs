@@ -9,17 +9,22 @@ using FloorPlanGeneration.Generation.Staedtebau;
 
 namespace FloorPlanGeneration.Generation
 {
-    internal sealed class CandidateGenerator
+    internal sealed partial class CandidateGenerator
     {
         private readonly CleanedInput _input;
         private readonly UnitMixPlanner _mixPlanner;
         private readonly RoomTemplateGenerator _roomGenerator;
+        private readonly bool _includeHypergraph;
+        // Four square matrices plus the node/edge incidence matrix are kept
+        // for every variant until serialization. Bound the whole request.
+        private long _remainingCells = 16_000_000;
         private readonly double _tolerance;
         private readonly HashSet<string> _reportedCenterlines = new HashSet<string>(StringComparer.Ordinal);
 
-        public CandidateGenerator(CleanedInput input)
+        public CandidateGenerator(CleanedInput input, bool includeHypergraph = true)
         {
             _input = input;
+            _includeHypergraph = includeHypergraph;
             _mixPlanner = new UnitMixPlanner(input.Source.Program);
             _roomGenerator = new RoomTemplateGenerator(input);
             _tolerance = input.Tolerance;
@@ -44,28 +49,45 @@ namespace FloorPlanGeneration.Generation
             bool staedtebau = FloorPlanEngine.IsStaedtebau(_input.Source);
             List<LayoutVariant> variants = new List<LayoutVariant>();
 
-            for (int i = 0; i < workBudget; i++)
+            if (singleDwelling && ConnectedDwellingPlanner.Enabled(_input.Source.Program.Dwelling))
             {
-                int seed = CombineSeed(_input.Source.Project.Seed, i);
-                SeededRandom random = new SeededRandom(seed);
-                List<Diagnostic> diagnostics = new List<Diagnostic>();
-                LayoutVariant variant;
-                if (staedtebau)
+                ConnectedDwellingPlanner planner = new ConnectedDwellingPlanner(_input, _mixPlanner);
+                variants = planner.Generate(workBudget, Diagnostics);
+                for (int index = 0; index < variants.Count; index++)
                 {
-                    StaedtebauGenerator generator = new StaedtebauGenerator(_input, BuildTopology);
-                    variant = generator.BuildVariant(i);
+                    LayoutVariant candidate = variants[index];
+                    candidate.VariantId = "variant-" + (index + 1).ToString("00", CultureInfo.InvariantCulture);
+                    candidate.Seed = CombineSeed(_input.Source.Project.Seed, index);
+                    candidate.Topology = BuildTopology(candidate, null);
+                    if (_remainingCells < 0) break;
                 }
-                else if (singleDwelling)
+            }
+            else
+            {
+                for (int i = 0; i < workBudget; i++)
                 {
-                    variant = BuildDwellingVariant(i, seed, random, diagnostics);
-                }
-                else
-                {
-                    CorridorStrategy corridor = TryResolveCorridor(i, random, diagnostics);
-                    variant = BuildVariant(i, seed, corridor, random, diagnostics);
-                }
+                    int seed = CombineSeed(_input.Source.Project.Seed, i);
+                    SeededRandom random = new SeededRandom(seed);
+                    List<Diagnostic> diagnostics = new List<Diagnostic>();
+                    LayoutVariant variant;
+                    if (staedtebau)
+                    {
+                        StaedtebauGenerator generator = new StaedtebauGenerator(_input, BuildTopology);
+                        variant = generator.BuildVariant(i);
+                    }
+                    else if (singleDwelling)
+                    {
+                        variant = BuildDwellingVariant(i, seed, random, diagnostics);
+                    }
+                    else
+                    {
+                        CorridorStrategy corridor = TryResolveCorridor(i, random, diagnostics);
+                        variant = BuildVariant(i, seed, corridor, random, diagnostics);
+                    }
 
-                variants.Add(variant);
+                    variants.Add(variant);
+                    if (_remainingCells < 0) break;
+                }
             }
 
             if (workBudget < requested)
@@ -132,7 +154,12 @@ namespace FloorPlanGeneration.Generation
             Dictionary<string, int> currentCounts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
             List<Polygon2> placedUnits = new List<Polygon2>();
 
-            if (corridor.Orientation == CorridorOrientation.Horizontal)
+            bool exactMix = FloorPlanEngine.IsExactFloor(_input.Source);
+            if (exactMix)
+            {
+                PlaceRequestedUnits(variant, corridor, placedUnits, random);
+            }
+            else if (corridor.Orientation == CorridorOrientation.Horizontal)
             {
                 AddHorizontalBand(variant, corridor, _input.Floorplate.Bounds().MinY, corridor.MinY, "south", placedUnits, currentCounts, random);
                 AddHorizontalBand(variant, corridor, corridor.MaxY, _input.Floorplate.Bounds().MaxY, "north", placedUnits, currentCounts, random);
@@ -166,6 +193,7 @@ namespace FloorPlanGeneration.Generation
                 doorIndex++;
             }
 
+            if (exactMix) AddCommonWalls(variant);
             variant.Topology = BuildTopology(variant, corridorPolygon);
             return variant;
         }
@@ -255,9 +283,9 @@ namespace FloorPlanGeneration.Generation
             bool reverse = random.NextDouble() < 0.5;
             reverse = ReverseForMarginDrift(minX, maxX, _input.Floorplate.Bounds().MinX, _input.Floorplate.Bounds().MaxX, reverse);
             double cursor = reverse ? maxX : minX;
-            int safety = 0;
-            while ((reverse ? cursor - minX : maxX - cursor) > MinAnyUnitWidth() + _tolerance && safety++ < 50)
+            while ((reverse ? cursor - minX : maxX - cursor) > MinAnyUnitWidth() + _tolerance)
             {
+                if (AtCapacity(variant)) return;
                 double remaining = reverse ? cursor - minX : maxX - cursor;
                 double bayAreaHint = Math.Min(remaining, 8.0 + random.Range(-1.0, 1.0)) * depth;
                 string type = _mixPlanner.ChooseUnitType(
@@ -317,9 +345,9 @@ namespace FloorPlanGeneration.Generation
             bool reverse = random.NextDouble() < 0.5;
             reverse = ReverseForMarginDrift(minY, maxY, _input.Floorplate.Bounds().MinY, _input.Floorplate.Bounds().MaxY, reverse);
             double cursor = reverse ? maxY : minY;
-            int safety = 0;
-            while ((reverse ? cursor - minY : maxY - cursor) > MinAnyUnitWidth() + _tolerance && safety++ < 50)
+            while ((reverse ? cursor - minY : maxY - cursor) > MinAnyUnitWidth() + _tolerance)
             {
+                if (AtCapacity(variant)) return;
                 double remaining = reverse ? cursor - minY : maxY - cursor;
                 double bayAreaHint = Math.Min(remaining, 8.0 + random.Range(-1.0, 1.0)) * depth;
                 string type = _mixPlanner.ChooseUnitType(
@@ -956,7 +984,8 @@ namespace FloorPlanGeneration.Generation
                     continue;
                 }
 
-                remaining = SubtractInterval(remaining, blockedStart - _tolerance, blockedEnd + _tolerance);
+                double gap = _input.Source.GenerationSettings.Strictness == "strict" ? 0 : _tolerance;
+                remaining = SubtractInterval(remaining, blockedStart - gap, blockedEnd + gap);
                 if (remaining.Count == 0)
                 {
                     break;
@@ -1126,8 +1155,21 @@ namespace FloorPlanGeneration.Generation
 
             DoorNetworkBuilder.AddDoorEdges(graph, variant.DoorsOpenings);
 
-            graph.Hypergraph = BuildHypergraph(variant, graph);
+            graph.Hypergraph = null;
+            if (!_includeHypergraph) return graph;
+            long nodes = (long)graph.Nodes.Count + variant.Walls.Count + variant.DoorsOpenings.Count;
+            if (4 * nodes * nodes > _remainingCells)
+                GraphTooLarge();
+            else
+                graph.Hypergraph = BuildHypergraph(variant, graph);
             return graph;
+        }
+
+        private void GraphTooLarge()
+        {
+            _remainingCells = -1;
+            Diagnostics.Add(Diagnostic.Error("generation.graph_budget",
+                "The full graph matrices are too large. Request fewer alternatives or use --bundle for a checked drawing."));
         }
 
         private FloorPlanHypergraph BuildHypergraph(LayoutVariant variant, TopologyGraph graph)
@@ -1250,6 +1292,14 @@ namespace FloorPlanGeneration.Generation
             AddTopologyHyperedges(hypergraph, graph);
             AddDoorHyperedges(hypergraph, variant);
             BuildIncidence(hypergraph);
+            long nodeCount = hypergraph.Nodes.Count;
+            long cells = nodeCount * (4 * nodeCount + hypergraph.Hyperedges.Count);
+            if (cells > _remainingCells)
+            {
+                GraphTooLarge();
+                return null;
+            }
+            _remainingCells -= cells;
             hypergraph.Matrices = BuildMatrices(hypergraph);
             return hypergraph;
         }

@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://bhaveshy.github.io/floor-plan-generation-engine/schemas/1.2/floor-plan-engine-input.schema.json",
+  "$id": "https://bhaveshy.github.io/floor-plan-generation-engine/schemas/1.3/floor-plan-engine-input.schema.json",
   "title": "Floor Plan Generation Engine Input",
-  "description": "Version 1.2 JSON contract for the headless floor plan generation engine input.",
+  "description": "Version 1.3 JSON contract for the headless floor plan generation engine input.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -201,12 +201,14 @@
           }
         },
         "daylightCapableEdges": {
+          "description": "On connected apartments, optional allowlist of segment IDs or sides north, south, east and west.",
           "type": "array",
           "items": {
             "type": "string"
           }
         },
         "nonDaylightEdges": {
+          "description": "On connected apartments, denylist of segment IDs or sides. Exclusions override overlapping daylight segments.",
           "type": "array",
           "items": {
             "type": "string"
@@ -256,8 +258,15 @@
     "dwellingProgram": {
       "type": "object",
       "additionalProperties": false,
-      "description": "Explicit room counts for a single_dwelling layout. Bedrooms = -1 derives the count from the unit type; Bathrooms/Kitchens/Livings = 0 mean one; the rest default to none. Every count is clamped to what the plate can host.",
+      "description": "Explicit room counts for a single_dwelling layout. Bedrooms = -1 derives the count from the unit type; Bathrooms/Kitchens/Livings = 0 mean one; the rest default to none. Use connectedPlan for exact counts and private room access on a rectangular dwelling. Legacy bands can reduce counts.",
       "properties": {
+        "connectedPlan": { "type": "boolean" },
+        "openKitchen": { "type": "boolean" },
+        "compactHall": { "type": "boolean" },
+        "ensuite": { "type": "boolean", "description": "Place one of the requested bathrooms off a bedroom." },
+        "guestWc": { "type": "boolean", "description": "Add a separate WC with access from the hall." },
+        "entrySide": { "enum": ["north", "east", "south", "west", "auto"] },
+        "livingSide": { "enum": ["north", "east", "south", "west", "auto"] },
         "bedrooms": { "type": "integer", "minimum": -1, "maximum": 4 },
         "bathrooms": { "type": "integer", "minimum": 0, "maximum": 4 },
         "kitchens": { "type": "integer", "minimum": 0, "maximum": 4 },

@@ -180,12 +180,14 @@ namespace FloorPlanGeneration.Geometry
 
         public double SignedArea()
         {
+            if (Vertices.Count < 3) return 0.0;
+            // Integrate in a local frame. Subtracting products of absolute
+            // survey coordinates loses precision for room-sized polygons.
+            Point2 origin = Vertices[0];
             double sum = 0.0;
-            for (int i = 0; i < Vertices.Count; i++)
+            for (int i = 1; i + 1 < Vertices.Count; i++)
             {
-                Point2 a = Vertices[i];
-                Point2 b = Vertices[(i + 1) % Vertices.Count];
-                sum += (a.X * b.Y) - (b.X * a.Y);
+                sum += GeometryPredicates.Cross(origin, Vertices[i], Vertices[i + 1]);
             }
 
             return sum * 0.5;
@@ -209,19 +211,20 @@ namespace FloorPlanGeneration.Geometry
                 return Bounds().Center();
             }
 
+            Point2 origin = Vertices[0];
             double cx = 0.0;
             double cy = 0.0;
-            for (int i = 0; i < Vertices.Count; i++)
+            for (int i = 1; i + 1 < Vertices.Count; i++)
             {
                 Point2 a = Vertices[i];
-                Point2 b = Vertices[(i + 1) % Vertices.Count];
-                double cross = (a.X * b.Y) - (b.X * a.Y);
-                cx += (a.X + b.X) * cross;
-                cy += (a.Y + b.Y) * cross;
+                Point2 b = Vertices[i + 1];
+                double cross = GeometryPredicates.Cross(origin, a, b);
+                cx += ((a.X - origin.X) + (b.X - origin.X)) * cross;
+                cy += ((a.Y - origin.Y) + (b.Y - origin.Y)) * cross;
             }
 
             double factor = 1.0 / (6.0 * signedArea);
-            return new Point2(cx * factor, cy * factor);
+            return new Point2(origin.X + cx * factor, origin.Y + cy * factor);
         }
 
         public IEnumerable<LineSegment2> Edges()

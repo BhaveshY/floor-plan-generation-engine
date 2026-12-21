@@ -28,6 +28,11 @@ function buildMaterials() {
     core: standard(0x42474d, 0.8),
     slab: standard(0xc8c4bb, 0.95, { side: THREE.DoubleSide }),
     furniture: standard(0xfbfbf8, 0.88),
+    frame: standard(0x646665, 0.64),
+    linen: standard(0xb4c9c4, 0.90),
+    upholstery: standard(0x6a8b86, 0.94),
+    joinery: standard(0xb58d69, 0.78),
+    metal: standard(0x46484c, 0.4),
     glass: new THREE.MeshPhysicalMaterial({
       color: 0xa8c8ce,
       roughness: 0.08,
@@ -165,9 +170,9 @@ export function createViewer(host, options) {
   scene.add(modelRoot);
   scene.add(labelRoot);
 
-  const hemisphere = new THREE.HemisphereLight(0xffffff, 0x9b968c, 1.05);
+  const hemisphere = new THREE.HemisphereLight(0xffffff, 0xd8d1c5, 1.65);
   scene.add(hemisphere);
-  const sun = new THREE.DirectionalLight(0xfff1dc, 2.4);
+  const sun = new THREE.DirectionalLight(0xfff5e8, 2.15);
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
   sun.shadow.bias = -0.0004;
@@ -219,10 +224,30 @@ export function createViewer(host, options) {
 
   function frameScene(bounds) {
     const span = Math.max(bounds.width, bounds.height, 8);
-    camera.position.set(span * 0.92, span * 0.78, span * 0.92);
-    orbit.target.set(0, 0.6, 0);
+    // Fit every corner to the actual viewport, including tall phone screens.
+    // The top margin keeps the floating controls clear of the model.
+    resize();
+    orbit.target.set(0, 1.15, 0);
+    const eye = new THREE.Vector3(0.6, 1.74, 1).normalize();
+    const right = new THREE.Vector3().crossVectors(camera.up, eye).normalize();
+    const up = new THREE.Vector3().crossVectors(eye, right);
+    const slope = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+    let distance = 4;
+    for (const x of [-1, 1]) {
+      for (const z of [-1, 1]) {
+        for (const y of [-1.52, 1.65]) {
+          const corner = new THREE.Vector3(x * (bounds.width / 2 + 0.14), y, z * (bounds.height / 2 + 0.14));
+          const width = Math.abs(corner.dot(right)) / (camera.aspect * 0.91);
+          const height = Math.abs(corner.dot(up)) / (corner.dot(up) > 0 ? 0.78 : 0.9);
+          distance = Math.max(distance, corner.dot(eye) + Math.max(width, height) / slope);
+        }
+      }
+    }
+    camera.position.copy(orbit.target).addScaledVector(eye, distance);
     orbit.minDistance = 2;
-    orbit.maxDistance = span * 3.2;
+    orbit.maxDistance = Math.max(span * 3.2, distance * 1.5);
+    camera.far = Math.max(500, orbit.maxDistance + span * 5);
+    camera.updateProjectionMatrix();
     orbit.update();
     sun.position.set(span * 0.8, span * 1.15, span * 0.45);
     sun.target.position.set(0, 0, 0);
@@ -234,9 +259,9 @@ export function createViewer(host, options) {
     sun.shadow.camera.far = span * 4;
     sun.shadow.camera.updateProjectionMatrix();
     ground.geometry.dispose();
-    ground.geometry = new THREE.CircleGeometry(span * 4, 64);
+    ground.geometry = new THREE.CircleGeometry(span * 12, 64);
     ground.position.y = -(lastScene && lastScene.slabDepth ? lastScene.slabDepth : 0.35) - 0.02;
-    scene.fog = new THREE.Fog(0xe9ebed, span * 2.6, span * 6.5);
+    scene.fog = new THREE.Fog(0xe9ebed, distance + span, distance + span * 4);
   }
 
   function setScene(data) {
@@ -290,8 +315,9 @@ export function createViewer(host, options) {
       labelOffset.add(sprite);
     });
 
-    if (framedName !== data.name) {
-      framedName = data.name;
+    const frameKey = [data.name, data.bounds.width, data.bounds.height].join("/");
+    if (framedName !== frameKey) {
+      framedName = frameKey;
       frameScene(data.bounds);
     }
     renderFrame();

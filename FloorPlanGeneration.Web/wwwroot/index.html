@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>EBA Floor Plan Generator</title>
-  <link rel="stylesheet" href="styles.css?v=20260727-01">
+  <link rel="stylesheet" href="styles.css?v=20261221-07">
 </head>
 <body>
   <main class="app-shell">
@@ -35,46 +35,55 @@
             <h2>Design Brief</h2>
             <p id="setupSubtitle">Residential floorplate</p>
           </div>
+          <div class="project-files">
+            <button type="button" id="openProjectBtn" aria-label="Open project" title="Open a project or engine input">Open</button>
+            <button type="button" id="saveProjectBtn" aria-label="Save project" title="Save an editable project" disabled>Save</button>
+          </div>
         </div>
         <form id="setupForm" class="setup-form">
           <fieldset data-setup-step="floorplate">
-            <legend>Prompt</legend>
+            <legend>Describe a plan</legend>
             <label class="field">
-              <span>Brief</span>
+              <span class="visually-hidden">Brief</span>
               <textarea
                 id="projectName"
                 class="brief-prompt"
                 autocomplete="off"
-                placeholder="Generate a 2BHK apartment with daylight bedrooms and open living"></textarea>
+                placeholder="120 m² apartment, 3 bedrooms, 2 baths, open kitchen and south-facing living room"></textarea>
             </label>
             <button id="promptGenerateBtn" class="primary prompt-generate" type="button">Generate from prompt</button>
-            <div id="aiAssistRow" class="ai-assist" hidden>
-              <label class="ai-assist-toggle">
-                <input id="aiAssistToggle" type="checkbox" checked>
-                <span id="aiAssistLabel">Codex reads the brief</span>
-              </label>
-            </div>
+            <p id="briefProblem" class="brief-problem" role="alert" hidden></p>
+            <button type="button" id="recoverProjectBtn" hidden>Restore previous plan</button>
+            <label id="aiAssistRow" class="ai-assist" hidden>
+              Brief reader
+              <select id="aiProviderSelect" autocomplete="off">
+                <option value="">Local</option>
+              </select>
+            </label>
             <div id="promptUnderstood" class="prompt-understood" aria-live="polite" hidden></div>
-            <input id="variantInput" type="hidden">
             <input id="seedInput" type="hidden">
           </fieldset>
 
           <fieldset data-setup-step="floorplate">
-            <legend>Quick Settings</legend>
+            <legend>Floor plate</legend>
             <div class="field-grid">
               <label class="field">
-                <span>Layout mode</span>
+                <span>Layout</span>
                 <select id="layoutModeSelect">
                   <option value="multi_unit">Multi-unit</option>
-                  <option value="single_dwelling">Single dwelling</option>
+                  <option value="single_dwelling">Apartment</option>
                   <option value="staedtebau_v2">Städtebau v2</option>
                 </select>
+              </label>
+              <label class="field">
+                <span>Alternatives</span>
+                <input id="variantInput" type="number" min="1" max="20" step="1">
               </label>
               <label class="field">
                 <span>Width m</span>
                 <div class="stepper">
                   <button type="button" data-step="-1" aria-label="Decrease width">&minus;</button>
-                  <input id="floorWidth" type="number" min="8" step="0.5">
+                  <input id="floorWidth" type="number" min="4" step="any">
                   <button type="button" data-step="1" aria-label="Increase width">+</button>
                 </div>
               </label>
@@ -82,11 +91,48 @@
                 <span>Depth m</span>
                 <div class="stepper">
                   <button type="button" data-step="-1" aria-label="Decrease depth">&minus;</button>
-                  <input id="floorDepth" type="number" min="8" step="0.5">
+                  <input id="floorDepth" type="number" min="4" step="any">
                   <button type="button" data-step="1" aria-label="Increase depth">+</button>
                 </div>
               </label>
             </div>
+          </fieldset>
+
+          <fieldset id="apartmentProgram" hidden>
+            <legend>Apartment</legend>
+            <div class="field-grid">
+              <label class="field"><span>Bedrooms</span><input id="bedroomCount" type="number" min="0" max="4"></label>
+              <label class="field"><span>Bathrooms</span><input id="bathroomCount" type="number" min="1" max="4"></label>
+              <label class="field"><span>Living faces</span><select id="livingSide">
+                <option value="auto">Auto</option>
+                <option value="north">North</option><option value="east">East</option>
+                <option value="south">South</option><option value="west">West</option>
+              </select></label>
+              <label class="field"><span>Entrance</span><select id="entrySide">
+                <option value="auto">Auto</option>
+                <option value="north">North</option><option value="east">East</option>
+                <option value="south">South</option><option value="west">West</option>
+              </select></label>
+            </div>
+            <div class="pref-list">
+              <label class="toggle-row"><input id="openKitchen" type="checkbox">Open kitchen</label>
+              <label class="toggle-row"><input id="compactHall" type="checkbox">Minimize hall area</label>
+            </div>
+            <details class="other-rooms">
+              <summary>Additional rooms</summary>
+              <label class="toggle-row"><input id="ensuite" type="checkbox">One bathroom en suite</label>
+              <label class="toggle-row"><input id="guestWc" type="checkbox">Separate guest WC</label>
+              <div class="field-grid">
+                <label class="field"><span>Kitchens</span><input data-room-count="kitchens" type="number" min="1" max="4"></label>
+                <label class="field"><span>Living rooms</span><input data-room-count="livings" type="number" min="1" max="3"></label>
+                <label class="field"><span>Study</span><input data-room-count="study" type="number" min="0" max="2"></label>
+                <label class="field"><span>Balcony</span><input data-room-count="balcony" type="number" min="0" max="4"></label>
+                <label class="field"><span>Utility</span><input data-room-count="utility" type="number" min="0" max="2"></label>
+                <label class="field"><span>Storage</span><input data-room-count="store" type="number" min="0" max="2"></label>
+                <label class="field"><span>Dining</span><input data-room-count="dining" type="number" min="0" max="2"></label>
+                <label class="field"><span>Prayer</span><input data-room-count="pooja" type="number" min="0" max="2"></label>
+              </div>
+            </details>
           </fieldset>
 
           <fieldset id="staedtebauFieldset" data-setup-step="staedtebau" hidden>
@@ -158,11 +204,11 @@
             <legend>Constraints</legend>
             <div class="field-grid">
               <label class="field">
-                <span>Corridor m</span>
+                <span id="circulationWidthLabel">Corridor m</span>
                 <input id="minCorridorWidth" type="number" min="1" step="0.1">
               </label>
               <label class="field">
-                <span>Min Unit m2</span>
+                <span>Min unit m²</span>
                 <input id="minUnitArea" type="number" min="10" step="1">
               </label>
               <label class="field">
@@ -287,7 +333,7 @@
               <button type="button" data-view-mode="model3d" aria-pressed="false">3D Model</button>
               <button type="button" data-view-mode="circulation" aria-pressed="false">Circulation</button>
             </div>
-            <select id="variantSelect"></select>
+            <select id="variantSelect" aria-label="Selected alternative"></select>
             <button id="saveSvgBtn" type="button">Save SVG</button>
           </div>
         </div>
@@ -457,7 +503,10 @@
     </section>
   </main>
 
-  <script src="edit-constraints.js?v=20260727-01"></script>
-  <script src="app.js?v=20260727-01"></script>
+  <script src="edit-constraints.js?v=20261221-07"></script>
+  <script src="dwelling-fit.js?v=20261221-07"></script>
+  <script src="project-file.js?v=20261221-07"></script>
+  <script src="print-sheet.js?v=20261221-07"></script>
+  <script src="app.js?v=20261221-07"></script>
 </body>
 </html>

@@ -220,7 +220,8 @@ namespace FloorPlanGeneration.Schema
     /// The room program for a single apartment. Sentinel defaults preserve the
     /// historic behavior when a field is omitted: Bedrooms = -1 derives the count
     /// from the unit type, Bathrooms = 0 means "one", and every optional room
-    /// defaults to none. The generator clamps each count to what the plate fits.
+    /// defaults to none. Connected layouts preserve all requested rooms or
+    /// return diagnostics. Legacy band layouts can reduce optional counts.
     /// </summary>
     public sealed class DwellingProgram
     {
@@ -237,6 +238,24 @@ namespace FloorPlanGeneration.Schema
             Pooja = 0;
             Balcony = 0;
         }
+
+        // A connected plan uses an explicit access hall, private rooms and
+        // physical openings. Omission retains compatibility with saved band layouts.
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public bool ConnectedPlan { get; set; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public bool OpenKitchen { get; set; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public bool CompactHall { get; set; }
+        // An en suite is one of Bathrooms. A guest WC is an additional room.
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public bool Ensuite { get; set; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public bool GuestWc { get; set; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string LivingSide { get; set; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string EntrySide { get; set; }
 
         public int Bedrooms { get; set; }
         public int Bathrooms { get; set; }
@@ -544,9 +563,11 @@ namespace FloorPlanGeneration.Schema
 
     public sealed class EngineMetadata
     {
+        public const string CurrentSchemaVersion = "1.3";
+
         public EngineMetadata()
         {
-            SchemaVersion = "1.2";
+            SchemaVersion = CurrentSchemaVersion;
             EngineVersion = "0.1.0";
             ProjectUnits = "m";
             Tolerance = 0.01;
@@ -671,6 +692,10 @@ namespace FloorPlanGeneration.Schema
         public List<CorridorLayout> Corridors { get; set; }
         public List<WallLayout> Walls { get; set; }
         public List<DoorOpening> DoorsOpenings { get; set; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public List<WindowOpening> Windows { get; set; }
+
         public List<LabelLayout> Labels { get; set; }
         public VariantMetrics Metrics { get; set; }
         public ValidationReport Validation { get; set; }
@@ -846,6 +871,7 @@ namespace FloorPlanGeneration.Schema
         public string ExternalId { get; set; }
         public string UnitId { get; set; }
         public string RoomType { get; set; }
+        public string PlanLabel { get; set; } = string.Empty;
         public PolygonInput Polygon { get; set; }
         public Bounds2 Bounds { get; set; }
         public double Area { get; set; }
@@ -921,9 +947,20 @@ namespace FloorPlanGeneration.Schema
         public string ExternalId { get; set; }
         public Point2 Location { get; set; }
         public double Width { get; set; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string Kind { get; set; }
         public string HostWall { get; set; }
         public List<string> ConnectsSpaces { get; set; }
         public string Layer { get; set; }
+    }
+
+    public sealed class WindowOpening
+    {
+        public string Id { get; set; }
+        public string HostWall { get; set; }
+        public string RoomId { get; set; }
+        public Point2 Location { get; set; }
+        public double Width { get; set; }
     }
 
     public sealed class LabelLayout

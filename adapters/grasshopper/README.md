@@ -2,7 +2,7 @@
 
 Generate floor plans from a written brief directly inside Grasshopper, preview
 them as curves, and bake them to the contract layers (`FP::Generated::…`) —
-using the same engine, AI brief parsing (Claude/Codex) and validation as the
+using the same engine, optional Codex brief parsing and validation as the
 web studio. Works in **Rhino 7 and Rhino 8**, no plugins or packages to install.
 
 ## 1. Start the engine server (once)
@@ -13,9 +13,9 @@ From the repo folder:
 - macOS/Linux: `./scripts/run-web.sh`
 
 This self-installs a local .NET 8 SDK if needed and serves
-`http://localhost:5127`. Leave it running. (Optional: with a `claude` or
-`codex` CLI installed and logged in, briefs are read by AI; otherwise a
-built-in parser handles common phrasings.)
+`http://localhost:5127`. Leave it running. A built-in parser handles common English
+phrases. For optional AI parsing, configure a logged-in `codex` CLI and
+enable `use_ai`. That option can send the brief to the provider.
 
 ## 2. Create the component
 
@@ -37,8 +37,8 @@ built-in parser handles common phrasings.)
 | `variant`  | int       | item   | Slider 0–3 — ranked variant to show     | no (0 = best) |
 | `seed`     | int       | item   | Slider — override the layout seed       | no (brief-derived) |
 | `variants` | int       | item   | Slider 1–20 — how many to generate      | no (4) |
-| `use_ai`   | bool      | item   | Toggle — Claude/Codex reads the brief   | no (True) |
-| `provider` | str       | item   | Panel — `claude` or `codex`             | no (server default) |
+| `use_ai`   | bool      | item   | Toggle — Codex reads the brief          | no (False) |
+| `provider` | str       | item   | Compatibility input for older servers    | no (server default) |
 | `base_url` | str       | item   | Panel — engine URL                      | no (`http://localhost:5127`) |
 
 ### Outputs
@@ -62,7 +62,7 @@ built-in parser handles common phrasings.)
 - Type a brief in the panel — `a 1 room kitchen apartment`, `a 3 bhk apartment
   with a bright living room`, `residential floor with studios 36 x 20`,
   `l-shaped floor with a mix of studios and two beds` — and press **run**.
-- With `use_ai` on, expect 10–20 s while Claude/Codex reads the brief; the
+- With `use_ai` on, expect 10–20 s while Codex reads the brief. The
   built-in parser is instant. The `status` output names which parser ran.
 - Slide `variant` to flip through the ranked alternatives; change `seed` to
   explore new schemes for the same brief.
@@ -77,7 +77,7 @@ built-in parser handles common phrasings.)
 - **"Engine call failed … Is the server running"** — start step 1; check
   `http://localhost:5127/api/health` in a browser.
 - **AI parse is slow or unavailable** — set `use_ai` to False for instant
-  heuristic parsing, or install/log in the `claude`/`codex` CLI.
+  heuristic parsing, or install/log in the `codex` CLI.
 - **Plain geometry only** — units are meters in world XY; set your Rhino
   document units to meters for true scale.
 

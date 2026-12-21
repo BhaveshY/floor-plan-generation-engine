@@ -13,5 +13,7 @@
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="FloorPlanGeneration.Tests" />
+    <InternalsVisibleTo Include="FloorPlanGeneration.Exchange" />
+    <InternalsVisibleTo Include="FloorPlanGeneration.Cli" />
   </ItemGroup>
 </Project>

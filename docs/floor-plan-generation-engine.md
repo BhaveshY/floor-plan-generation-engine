@@ -169,21 +169,25 @@ dotnet run --project FloorPlanGeneration.Cli -- --input samples/floor-plan-gener
 
 `--summary` writes a compact status line to stderr and leaves stdout clean for JSON when no `--output` path is supplied. `--fail-on-partial` returns a non-zero exit code for partial outputs, which is useful in automated checks.
 
-`generationSettings.timeLimitMilliseconds` is a soft generation budget. The engine finishes the current variant, returns completed variants, and emits `generation.time_limit_reached` when the budget is reached before all requested variants are generated.
+`generationSettings.timeLimitMilliseconds` gives a deterministic work budget. The generator attempts at most one variant per 50 ms of that budget, always attempts one, and emits `generation.work_budget_reached` when the budget limits the count.
 
 ## AI Agent CLI Contract
 
-Claude Code, Codex, and other automation tools should call the CLI directly and parse JSON rather than scraping human documentation.
+For a visible drawing, use `--bundle <new-directory>` with a floor input, a saved Studio project, or a `plan-studio-site-1.0` document. Repeated floor types are solved once. A site edit uses `--level` to detach one storey before moving the partition or door. The compact JSON response links the drawing, gives totals and lists changed rooms and openings. See the [handoff guide](plan-handoff.md) and [agent skill](../.agents/skills/plan-studio/SKILL.md).
+
+The headless path calls `GenerateForDrawing`. This checks the same floor geometry and physical connections and skips the five dense matrices. The standard `Generate` call keeps the graph contract and fails with `generation.graph_budget` if a request would allocate more than 16 million matrix cells. The optional Studio can opt into a drawing-only fallback with `allowDrawingOnly`.
+
+The CLI exposes its capabilities as JSON.
 
 ```sh
 dotnet run --project FloorPlanGeneration.Cli -- --ai-manifest
 ```
 
-The manifest describes supported commands, sample names, schema URLs, stdout/stderr behavior, and exit codes. Important automation conventions:
+The manifest describes supported commands, sample names, schema URLs, stdout, stderr and exit codes.
 
 - Generation, validation, schema, sample, and manifest commands write machine-readable data to stdout unless `--output` is supplied.
 - `--summary` writes compact status to stderr so stdout stays parseable.
-- When neither `--input` nor `--sample` is supplied, the CLI reads `EngineInput` JSON from stdin.
+- Omit `--input` and `--sample` to read JSON from stdin.
 - Usage errors return `64`, failed engine output returns `2`, and partial output with `--fail-on-partial` returns `3`.
 - `topology.hypergraph` is machine-readable and does not require a Rhino process, so agents can inspect containment, adjacency, door, facade, and matrix relationships directly from JSON.
 
@@ -277,17 +281,11 @@ Invalid contract values, invalid outer-boundary geometry, and conservative infea
 - Validation is architectural sanity checking, not permit-ready building code compliance.
 - The engine does not mutate existing RGeoLib, samples, notebooks, or Python API surfaces.
 
-## BIM and IFC Next Steps
+## Connected apartments and BIM handoff
 
-Recommended next integration steps:
+The [worked example](plan-handoff.md) covers the connected apartment solver, agent calls, editing, host import steps and design limits. The `apartment-120` input sets `generationSettings.layoutMode` to `single_dwelling` and `program.dwelling.connectedPlan` to true. The solver searches for independent access, daylight exposure, usable room proportions and low circulation area. A specified entrance, living orientation or open kitchen is a hard constraint. A failed search reports the problem instead of dropping rooms.
 
-1. Add wall thickness offsets and room finish boundaries rather than centerline-only walls.
-2. Derive IFC-compatible GUIDs from stable `externalId` values in an adapter project.
-3. Map `UnitLayout` and `RoomLayout` to IFC spatial elements such as `IfcSpace` and zone/group objects.
-4. Map `WallLayout` and `DoorOpening` to `IfcWall`/`IfcWallStandardCase` and `IfcDoor`.
-5. Add storey/building/site metadata to `EngineInput.Project`.
-6. Add an IFC export adapter separate from the core engine so the MVP library remains dependency-light.
-7. Extend validation with egress distance, accessible clearances, shaft/fire separation, facade/window ratios, and local code profiles.
+`FloorPlanGeneration.Exchange` runs the geometry checks again before building a shared model. It combines matching collinear walls and maps openings back to their hosts. The IFC2X3 writer places extruded walls, a slab and spaces within the storey. In a site file it applies the placement and floor height of each building. Openings use void relationships. Doors and windows fill them, and passages remain open. The layered DXF contains editable plan primitives. Model JSON preserves the individual space outlines and wall aliases for programmatic use.
 
 ## Wohnungsteiler Städtebau v2
 

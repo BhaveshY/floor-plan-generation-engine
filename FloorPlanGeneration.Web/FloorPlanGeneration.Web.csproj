@@ -9,6 +9,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\FloorPlanGeneration\FloorPlanGeneration.csproj" />
+    <ProjectReference Include="..\FloorPlanGeneration.Exchange\FloorPlanGeneration.Exchange.csproj" />
   </ItemGroup>
   <ItemGroup>
     <Content Include="..\schemas\*.schema.json" Link="schemas\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />

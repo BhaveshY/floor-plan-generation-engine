@@ -1,13 +1,5 @@
-# EBA Floor Plan Generator
+# Plan Studio
 
-Read `AGENTS.md` at the repo root — it contains the full agent guide: one-command
-setup (self-installs a local .NET 8 SDK into `./.dotnet`), run/build/test
-commands, the API smoke test, and the invariants that keep changes safe
-(cache busters, golden fixtures, determinism, editor geometry rules).
+When asked to design or revise a floor plan, follow [.agents/skills/plan-studio/SKILL.md](.agents/skills/plan-studio/SKILL.md). Use its adjacent `plan` command, show the offline drawing, and keep the latest project for the next change.
 
-Quick reference:
-
-- Run the app: `./scripts/run-web.ps1` (Windows) or `./scripts/run-web.sh`
-  (macOS/Linux) → http://localhost:5127
-- Test: `./.dotnet/dotnet test FloorPlanGeneration.sln -c Debug`
-  (stop the dev server first — it locks the Web DLL)
+For repository development, read [AGENTS.md](AGENTS.md).

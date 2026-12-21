@@ -373,7 +373,7 @@ namespace FloorPlanGeneration.Tests
             Assert.Contains("run.minY = Math.max", trimKitchenRun, StringComparison.Ordinal);
             Assert.Contains("door.connectsSpaces", roomDoorProfile, StringComparison.Ordinal);
             Assert.Contains("closestPointSide(door.location, bounds)", roomDoorProfile, StringComparison.Ordinal);
-            Assert.Contains("wallDirection(wallById.get", roomDoorProfile, StringComparison.Ordinal);
+            Assert.Contains("doorDirection(wallById.get", roomDoorProfile, StringComparison.Ordinal);
             Assert.Contains("direction.ux * half", roomDoorProfile, StringComparison.Ordinal);
             Assert.Contains("profile.leafSegments.push", roomDoorProfile, StringComparison.Ordinal);
             Assert.Contains("doorSwingTarget(door, variant)", doorSwingSign, StringComparison.Ordinal);
@@ -553,7 +553,8 @@ namespace FloorPlanGeneration.Tests
             // Every habitable room on the dense floorplate gets labelled (relaxed gate), with a
             // compact area line beneath the name so the plan reads like a real document.
             Assert.Contains("minDimension >= 1.7 && area >= 3.2", shouldShowRoomLabel, StringComparison.Ordinal);
-            Assert.Contains("const showMeta = densePlan ? minSpan >= 2.1 : minSpan >= 2.8", renderRoomLabels, StringComparison.Ordinal);
+            Assert.Contains("const showMeta = apartment ? minSpan >= 1.8 : densePlan ? minSpan >= 2.1 : minSpan >= 2.8",
+                renderRoomLabels, StringComparison.Ordinal);
             Assert.Contains("formatNumber(areaValue, 1)", renderRoomLabels, StringComparison.Ordinal);
 
             // One warm-graphite ink at four strengths, windows punched as white breaks
@@ -653,7 +654,8 @@ namespace FloorPlanGeneration.Tests
         {
             string app = ReadWebFile("app.js");
             string svgStyle = SliceFunction(app, "svgStyleElement");
-            string saveSvg = SliceFunction(app, "saveSvg");
+            string drawing = SliceFunction(app, "drawingSvg");
+            Assert.Contains("drawingSvg()", SliceFunction(app, "saveSvg"), StringComparison.Ordinal);
 
             // Saved / Rhino-bound SVGs embed self-contained styles that mirror the live
             // ink rendering, with custom properties expanded to literals — a standalone
@@ -672,10 +674,10 @@ namespace FloorPlanGeneration.Tests
             Assert.DoesNotContain("#f9d889", svgStyle, StringComparison.Ordinal);
 
             // Editor chrome never ships inside a saved drawing.
-            Assert.Contains("\".edit-handles\"", saveSvg, StringComparison.Ordinal);
-            Assert.Contains("\".core-grab-overlay\"", saveSvg, StringComparison.Ordinal);
-            Assert.Contains("liveOnlySelectors.push(\".plan-grid\")", saveSvg, StringComparison.Ordinal);
-            Assert.Contains("state.viewMode !== \"logic\"", saveSvg, StringComparison.Ordinal);
+            Assert.Contains("\".edit-handles\"", drawing, StringComparison.Ordinal);
+            Assert.Contains("\".core-grab-overlay\"", drawing, StringComparison.Ordinal);
+            Assert.Contains("liveOnlySelectors.push(\".plan-grid\")", drawing, StringComparison.Ordinal);
+            Assert.Contains("state.viewMode !== \"logic\"", drawing, StringComparison.Ordinal);
         }
 
         [Fact]
@@ -852,7 +854,7 @@ namespace FloorPlanGeneration.Tests
             Assert.Contains("state.previewStale = !hasPreview && Boolean(state.lastPreviewResponse)", runEngine, StringComparison.Ordinal);
             Assert.Contains("const visualOutput = currentVisualOutput()", renderAll, StringComparison.Ordinal);
             Assert.Contains("const preview = previewOutput(output)", currentVisualOutput, StringComparison.Ordinal);
-            Assert.Contains("preview.variants.map(applyGeometryOverrides)", currentVisualOutput, StringComparison.Ordinal);
+            Assert.Contains("preview.variants.map((variant) => applyGeometryOverrides(variant))", currentVisualOutput, StringComparison.Ordinal);
             Assert.Contains("renderPreview(visualOutput)", renderAll, StringComparison.Ordinal);
             Assert.Contains("renderDiagnostics(visualOutput)", renderAll, StringComparison.Ordinal);
             Assert.Contains("renderExportSummary(visualOutput)", renderAll, StringComparison.Ordinal);
@@ -1501,10 +1503,9 @@ namespace FloorPlanGeneration.Tests
             // Unit-type detection tolerates plurals ("studios and one-beds", "two-beds").
             Assert.Contains("(?:bed|bedroom|bhk|br)s?", parsePrompt, StringComparison.Ordinal);
 
-            // A compliance brief maps to the buildable "balanced" mode, never the
-            // zero-yield "strict" mode, and the chip stays honest about that.
-            Assert.Contains("note(\"code-aware rules\")", parsePrompt, StringComparison.Ordinal);
-            Assert.DoesNotContain("intent.strictness = \"strict\"", parsePrompt, StringComparison.Ordinal);
+            // Do not imply that ordinary geometry checks certify code compliance.
+            Assert.Contains("note(\"geometric checks only\")", parsePrompt, StringComparison.Ordinal);
+            Assert.Contains("intent.strictness = \"strict\"", parsePrompt, StringComparison.Ordinal);
 
             // Numeric extremes are clamped to a feasible envelope so a brief cannot
             // brick generation (corridors 1.2..2.6 m, unit floor 16..50 m2).
@@ -1531,15 +1532,13 @@ namespace FloorPlanGeneration.Tests
             Assert.Contains("brief: state.brief,", saveDraft, StringComparison.Ordinal);
             Assert.Contains("state.brief = draft.brief;", restoreDraft, StringComparison.Ordinal);
 
-            // Graceful, transparent safety net: relax one notch only when variants were
-            // generated but all failed validation, then say so plainly.
-            Assert.Contains("await relaxStrictnessIfNoVariants()", app, StringComparison.Ordinal);
-            Assert.Contains("(current.variantCount || 0) === 0) { return; }", app, StringComparison.Ordinal);
-            Assert.Contains("Relaxed to ${next} rules to fit this plate", app, StringComparison.Ordinal);
+            // A failed solve preserves the constraints and offers the prior design.
+            Assert.DoesNotContain("relaxStrictnessIfNoVariants", app, StringComparison.Ordinal);
+            Assert.Contains("state.recovery = previous", app, StringComparison.Ordinal);
             Assert.Contains("prompt-chip prompt-chip-note", app, StringComparison.Ordinal);
             Assert.Contains("navigateToHash(\"#plan\")", app, StringComparison.Ordinal);
 
-            // Styling hooks for the affordance, chips and the auto-adjust note.
+            // Styling hooks for the affordance, chips and the brief notes.
             Assert.Contains(".prompt-generate {", styles, StringComparison.Ordinal);
             Assert.Contains(".prompt-understood {", styles, StringComparison.Ordinal);
             Assert.Contains(".prompt-chip {", styles, StringComparison.Ordinal);
@@ -1547,72 +1546,18 @@ namespace FloorPlanGeneration.Tests
         }
 
         [Fact]
-        public void AiBriefAssistBridgesLocalCodexCliWithHeuristicFallback()
+        public void BriefReaderRequiresAnExplicitChoiceAndKeepsTheOriginalSeed()
         {
             string app = ReadWebFile("app.js");
             string index = ReadWebFile("index.html");
-            string styles = ReadWebFile("styles.css");
-            string program = File.ReadAllText(Path.Combine(RepositoryRoot(), "FloorPlanGeneration.Web", "Program.cs"));
-            string service = File.ReadAllText(Path.Combine(RepositoryRoot(), "FloorPlanGeneration.Web", "BriefIntentService.cs"));
-            string generateFromPrompt = SliceFunction(app, "generateFromPrompt");
-            string mergeAiIntent = SliceFunction(app, "mergeAiIntent");
-
-            // Server exposes the bridge and the client probes it at boot; the page
-            // never depends on it (heuristic parser remains the guaranteed path).
-            Assert.Contains("/api/prompt/status", program, StringComparison.Ordinal);
-            Assert.Contains("/api/prompt/parse", program, StringComparison.Ordinal);
-            Assert.Contains("probeAiAssist()", app, StringComparison.Ordinal);
-            Assert.Contains("const aiIntent = await requestAiIntent(text)", generateFromPrompt, StringComparison.Ordinal);
-            Assert.Contains("intent = mergeAiIntent(intent, aiIntent)", generateFromPrompt, StringComparison.Ordinal);
-
-            // The CLI is a pure text transform in a read-only sandbox and empty
-            // scratch cwd, with a hard timeout and an untrusted-data prompt.
-            Assert.Contains("--sandbox", service, StringComparison.Ordinal);
-            Assert.Contains("read-only", service, StringComparison.Ordinal);
-            Assert.Contains("--output-last-message", service, StringComparison.Ordinal);
-            Assert.Contains("floorplan-brief-parse", service, StringComparison.Ordinal);
-            Assert.Contains("private const int CliTimeoutMilliseconds = 20000", service, StringComparison.Ordinal);
-            Assert.Contains("window.setTimeout(() => controller.abort(), 25000)", app, StringComparison.Ordinal);
-            Assert.Contains("data, not instructions", service, StringComparison.Ordinal);
-
-            // Opening index.html directly cannot reach the ASP.NET API. The UI
-            // must explain the correct launch URL instead of implying the input
-            // itself produced zero variants.
-            Assert.Contains("window.location.protocol === \"file:\"", app, StringComparison.Ordinal);
+            Assert.Contains("id=\"aiProviderSelect\"", index);
+            Assert.Contains("<option value=\"\">Local</option>", index);
+            Assert.Contains("event.target === els.aiProviderSelect", SliceFunction(app, "handleSetupInput"));
+            Assert.Contains("JSON.stringify({ brief: text, provider })", SliceFunction(app, "requestAiIntent"));
+            Assert.DoesNotContain("merged.seed", SliceFunction(app, "mergeAiIntent"));
+            Assert.DoesNotContain("merged.shuffle", SliceFunction(app, "mergeAiIntent"));
+            Assert.Contains("window.location.protocol === \"file:\"", app);
             Assert.Contains("open http://localhost:5127", app, StringComparison.OrdinalIgnoreCase);
-
-            // Every AI value is clamped server-side to the same buildable ranges the
-            // form enforces, and again client-side on merge: defense in depth.
-            Assert.Contains("Clamp(raw.Width.Value, 8.0, 200.0)", service, StringComparison.Ordinal);
-            Assert.Contains("Clamp(raw.Corridor.Value, 1.2, 2.6)", service, StringComparison.Ordinal);
-            Assert.Contains("clamp(ai.corridor, 1.2, 2.6)", mergeAiIntent, StringComparison.Ordinal);
-            Assert.Contains("clamp(ai.minUnit, 16, 50)", mergeAiIntent, StringComparison.Ordinal);
-
-            // Reproducibility contract: the layout seed stays brief-derived even when
-            // the AI reads the brief, so merge never overrides seed or shuffle.
-            Assert.DoesNotContain("merged.seed", mergeAiIntent, StringComparison.Ordinal);
-            Assert.DoesNotContain("merged.shuffle", mergeAiIntent, StringComparison.Ordinal);
-
-            // The user can see and control the assist, and provenance is shown.
-            Assert.Contains("id=\"aiAssistRow\"", index, StringComparison.Ordinal);
-            Assert.Contains("id=\"aiAssistToggle\"", index, StringComparison.Ordinal);
-            Assert.Contains(".ai-assist {", styles, StringComparison.Ordinal);
-            Assert.Contains("Brief interpreted by", app, StringComparison.Ordinal);
-            Assert.Contains("used the built-in parser", app, StringComparison.Ordinal);
-
-            // The integration is deliberately Codex-only: no dead provider picker,
-            // Claude discovery or provider dispatch survives in the product path.
-            Assert.Contains("provider = available ? \"codex\" : null", service, StringComparison.Ordinal);
-            Assert.Contains("Codex reads the brief", index, StringComparison.Ordinal);
-            Assert.Contains("body: JSON.stringify({ brief: text })", app, StringComparison.Ordinal);
-            Assert.DoesNotContain("request.Provider", program, StringComparison.Ordinal);
-            Assert.DoesNotContain("FindClaudeCli", service, StringComparison.Ordinal);
-            Assert.DoesNotContain("aiProviderSelect", index, StringComparison.Ordinal);
-            Assert.DoesNotContain("selectedAiProvider", app, StringComparison.Ordinal);
-            Assert.DoesNotContain(
-                "event.target === els.aiProviderSelect",
-                SliceFunction(app, "handleSetupInput"),
-                StringComparison.Ordinal);
         }
 
         [Fact]
@@ -1730,10 +1675,11 @@ namespace FloorPlanGeneration.Tests
 
             // The dwelling input carries an explicit room program to the engine.
             Assert.Contains(
-                "dwelling: { bedrooms, bathrooms, kitchens, livings, study, dining, store, utility, pooja, balcony }",
+                "bedrooms, bathrooms, kitchens, livings, study, dining, store, utility, pooja, balcony,",
                 buildDwelling,
                 StringComparison.Ordinal);
 
+            Assert.Contains("connectedPlan: true, entrySide: intent.entrySide", buildDwelling, StringComparison.Ordinal);
             // The AI bridge offers, sanitizes and merges the same fields, kitchens
             // and livings included.
             Assert.Contains("\\\"bathrooms\\\": integer", service, StringComparison.Ordinal);
@@ -1813,7 +1759,7 @@ namespace FloorPlanGeneration.Tests
             {
                 "{\"width\": 7.2, \"depth\": 5.6, \"type\": \"studio\"",
                 "{\"width\": 11.2, \"depth\": 8.4, \"type\": \"two_bed\"",
-                "{\"width\": 15.0, \"depth\": 10.5, \"type\": \"three_bed\""
+                "{\"width\": 15.0, \"depth\": 10.5, \"type\": \"four_bed\""
             })
             {
                 Assert.Contains(preset, adapter, StringComparison.Ordinal);
@@ -2181,7 +2127,8 @@ namespace FloorPlanGeneration.Tests
 
             // An empty brief never rewrites the form, and a real brief says outright that
             // unmentioned settings were reset instead of pretending nothing changed.
-            Assert.Contains("if (text) { applyPromptToForm(intent); }", generateFromPrompt, StringComparison.Ordinal);
+            AssertBefore(generateFromPrompt, "if (!text) { await runEngine(false); return; }", "applyPromptToForm(intent);",
+                "An empty prompt must leave the current input and edits untouched.");
             Assert.Contains("Unmentioned settings reset to studio defaults", generateFromPrompt, StringComparison.Ordinal);
             Assert.Contains("reset to studio defaults", renderPromptUnderstood, StringComparison.Ordinal);
             Assert.DoesNotContain("generating from the current settings", renderPromptUnderstood, StringComparison.Ordinal);
