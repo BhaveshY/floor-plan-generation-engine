@@ -42,11 +42,23 @@ async function review(browser, directory, width) {
   assert.equal(await page.locator("[data-room].revised").count(), 0);
   await button("compare");
   assert.ok((await readout()).includes("16.12 m²"));
-  const fitting = page.locator(".fittings [data-symbol]").first();
+  const fitting = page.locator('[data-fit="' + bedroom + '"][data-symbol="bed"]');
   assert.equal(await fitting.isVisible(), true);
+  // Read the displayed bed and its dashed clearance after returning from Before.
+  // Compare SVG geometry, excluding the different pen widths on the two outlines.
+  const bounds = node => node.getBoundingClientRect().toJSON();
+  const item = await fitting.locator("rect").first().evaluate(bounds);
+  const mark = page.locator("#analysis path[fill-opacity]");
+  const space = await mark.evaluate(bounds);
+  assert.ok(item.x >= space.x - .1 && item.y >= space.y - .1);
+  assert.ok(item.x + item.width <= space.x + space.width + .1);
+  assert.ok(item.y + item.height <= space.y + space.height + .1);
+  assert.ok(Math.abs((space.width * space.height) / (item.width * item.height) - 2.6 / 2) < .001);
   await button("fittings");
   assert.equal(await fitting.isVisible(), false);
+  assert.equal(await mark.count(), 0);
   await button("fittings");
+  assert.equal(await mark.isVisible(), true);
   await el("note").fill("Keep the wardrobe on the west wall.");
   await button("copy");
   const request = width < 600 ? await el("manual").inputValue() : await page.evaluate(() => window.lastRequest);

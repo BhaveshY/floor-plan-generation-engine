@@ -10,7 +10,7 @@ namespace FloorPlanGeneration.Exchange;
 // the space. Fixtures are not exported as modelled IFC equipment.
 internal sealed partial class SvgWriter
 {
-    private void Room(PlanSpace room, IEnumerable<ModelOpening> openings, Dictionary<string, Axis2> direction)
+    private void Room(PlanSpace room, IEnumerable<ModelOpening> openings, Dictionary<string, Axis2> direction, RoomMeasure measure)
     {
         Bounds2 box = Bounds2.FromPoints(room.Boundary);
         List<Bounds2> blocked = new List<Bounds2>();
@@ -32,7 +32,7 @@ internal sealed partial class SvgWriter
         }
         HashSet<Bounds2> used = new HashSet<Bounds2>();
         string label = model.Style?.RoomNames.GetValueOrDefault(room.Kind) ?? room.Label ?? room.Kind.Replace('_', ' ').ToUpperInvariant();
-        string area = model.Style?.Stamp(room, model.Measurements?.GetValueOrDefault(room.Id), false) ?? M(room.Area) + " m²";
+        string area = model.Style?.Stamp(room, measure, false) ?? M(room.Area) + " m²";
         NetTopologySuite.Geometries.Polygon? shape = Math.Abs(box.Area - room.Area) > .00001 ? Geo.Poly(room.Boundary) : null;
         double chars = Math.Max(label.Length * .72, area.Length * .57);
         double size = Math.Min(model.Style?.Pen(model.Style.LabelMm) ?? .218, Math.Min(box.Width / (chars + .7), box.Height * .2));
@@ -58,7 +58,7 @@ internal sealed partial class SvgWriter
             {
                 double extra = (side % 2 == 0 ? box.Width : box.Height) - w - .28;
                 if (extra < -1e-6) continue;
-                foreach (double f in new[] { .5, 0, 1, .25, .75 })
+                foreach (double f in FitTest.Positions())
                 {
                     double u = .14 + extra * f;
                     Point2 start = side switch
@@ -95,69 +95,80 @@ internal sealed partial class SvgWriter
             Add("</g>");
         }
 
-        if (shape != null && model.Style?.Furniture != false && model.Measurements?.GetValueOrDefault(room.Id)?.Fit is { Fits: true } test)
-        {
-            List<Point2> rectangle = test.Reserved!;
-            Axis2 a = new(rectangle[0], rectangle[1]), b = new(rectangle[3], rectangle[2]);
-            double Gap(Axis2 e) => shape.Boundary.Distance(Geo.Pt(e.At(e.Length / 2)));
-            (Axis2 back, Axis2 front) = Gap(a) < Gap(b) ? (a, b) : (b, a);
-            Axis2 inward = new(back.A, front.A);
-            Point2 far = inward.At(test.DepthM);
-            Axis2 edge = new(far, new(far.X + back.X * test.WidthM, far.Y + back.Y * test.WidthM));
-            NetTopologySuite.Geometries.Polygon footprint = Geo.Poly(new[] { back.A, back.B, edge.B, edge.A });
-            bool ClearOfItem(Point2 p)
-            {
-                Bounds2 r = Label(p);
-                return !footprint.Intersects(Geo.Box(r.MinX, r.MinY, r.MaxX, r.MaxY));
-            }
-            if (free.Any(ClearOfItem))
-            {
-                free.RemoveAll(p => !ClearOfItem(p));
-                string kind = test.Item == "worktop" ? "counter" : test.Item;
-                string m = $"{N(back.X)} {N(-back.Y)} {N(inward.X)} {N(-inward.Y)} {N(X(back.A.X))} {N(Y(back.A.Y))}";
-                Add("<g class=\"fittings\" stroke=\"#829192\" stroke-width=\".015\" fill=\"#fcfdfc\">");
-                Add($"<g data-symbol=\"{kind}\" transform=\"matrix({m})\">");
-                Symbol(kind, test.WidthM, test.DepthM);
-                Add("</g></g>");
-            }
-        }
-        if (shape == null && model.Style?.Furniture != false)
+        if (model.Style?.Furniture != false)
         {
             Add("<g class=\"fittings\" stroke=\"#829192\" stroke-width=\".015\" stroke-linejoin=\"round\" fill=\"#fcfdfc\">");
+            if (measure.Fit is { Reserved: { } rectangle } fit)
+            {
+                Axis2 back = new(rectangle[0], rectangle[1]), inward = new(rectangle[0], rectangle[3]);
+                Point2 far = inward.At(fit.DepthM);
+                Point2 opposite = new(far.X + back.X * fit.WidthM, far.Y + back.Y * fit.WidthM);
+                var footprint = Geo.Poly(new[] { back.A, back.B, opposite, far });
+                bool ClearOfItem(Point2 p)
+                {
+                    Bounds2 r = Label(p);
+                    return !footprint.Intersects(Geo.Box(r.MinX, r.MinY, r.MaxX, r.MaxY));
+                }
+                // Try the centre of each free strip before shrinking the stamp.
+                // A regular grid can miss the only usable strip in a narrow room.
+                if (!free.Any(ClearOfItem))
+                {
+                    var item = footprint.EnvelopeInternal;
+                    Point2 approach = inward.At(fit.DepthM + fit.ApproachM / 2);
+                    anchors.AddRange(new[] {
+                        new Point2((box.MinX + .10 + item.MinX) / 2, center.Y),
+                        new Point2((box.MaxX - .10 + item.MaxX) / 2, center.Y),
+                        new Point2(center.X, (box.MinY + .10 + item.MinY) / 2),
+                        new Point2(center.X, (box.MaxY - .10 + item.MaxY) / 2),
+                        new Point2(approach.X + back.X * fit.WidthM / 2, approach.Y + back.Y * fit.WidthM / 2)
+                    });
+                    free = anchors.Where(p => Clear(Label(p), true)).ToList();
+                }
+                // The text can occupy approach space. Additional furniture cannot.
+                while (size > .095 && !free.Any(ClearOfItem))
+                {
+                    size *= .9;
+                    free = anchors.Where(p => Clear(Label(p), true)).ToList();
+                }
+                if (free.Any(ClearOfItem))
+                {
+                    free.RemoveAll(p => !ClearOfItem(p));
+                    used.Add(Bounds2.FromPoints(rectangle));
+                    string kind = fit.Item == "worktop" ? "counter" : fit.Item;
+                    string m = $"{N(back.X)} {N(-back.Y)} {N(inward.X)} {N(-inward.Y)} {N(X(back.A.X))} {N(Y(back.A.Y))}";
+                    Add($"<g data-fit=\"{Safe(room.Id)}\" data-symbol=\"{kind}\" transform=\"matrix({m})\">");
+                    Symbol(kind, fit.WidthM, fit.DepthM);
+                    Add("</g>");
+                }
+            }
+
+            // Only supplementary items use the spare space. A failed fit must
+            // never be replaced by a smaller, apparently successful symbol.
             switch (room.Kind)
             {
                 case "bedroom":
-                    Place("bed", 1.6, 2.05, .4);
-                    if (used.Count == 0) Place("bed", .95, 2, .4);
                     Place("wardrobe", 1.8, .6, .35, true, true);
                     break;
                 case "living_sleeping":
-                    Place("bed", 1.4, 2, .45, false, true);
                     Place("sofa", 1.85, .86, .35);
                     break;
                 case "living":
-                    Place("sofa", 2.3, .92, .48);
-                    if (used.Count == 0) Place("sofa", 1.8, .84, .4);
                     if (box.Area >= 22 && !model.Spaces.Any(s => s.UnitId == room.UnitId && s.Kind == "dining"))
-                        Place("table", 2.12, 1.96, .18);
+                        Place("dining-set", 2.12, 1.96, .18);
                     break;
-                case "dining": Place("table", 2.12, 1.96, .18); break;
                 case "bathroom":
                 case "guest_wc":
-                    if (room.Kind == "bathroom") Place("shower", .9, .9, 0, false, true);
-                    Place("wc", .44, .68, .25);
+                    Place("wc", .44, .68, .25, corner: true);
+                    int count = used.Count;
                     Place("basin", .64, .48, .25);
+                    if (used.Count == count) Place("basin", .52, .42, .25);
                     break;
                 case "kitchen":
                     if (box.Area >= 12.5 && openings.Any(o => o.Kind == "passage") &&
                         !model.Spaces.Any(s => s.UnitId == room.UnitId && s.Kind == "dining") &&
                         model.Zones.Any(z => z.Id == room.UnitId && z.Kind is "three_bed" or "four_bed"))
-                        Place("table", 2.12, 1.96, .18, false, true);
-                    int before = used.Count;
-                    Place("counter", 3, .62, .45);
-                    if (used.Count == before) Place("counter", 2.1, .62, .38);
+                        Place("dining-set", 2.12, 1.96, .18, false, true);
                     break;
-                case "study": Place("desk", 1.6, .75, .6); break;
                 case "store": Place("wardrobe", 1.6, .52, .35, true); break;
             }
             Add("</g>");
@@ -175,7 +186,7 @@ internal sealed partial class SvgWriter
             Add($"<rect x=\"{N(x)}\" y=\"{N(y)}\" width=\"{N(a)}\" height=\"{N(b)}\" rx=\"{N(r)}\"/>");
         void Line(double x, double y, double a, double b) => Add($"<path d=\"M{N(x)} {N(y)}L{N(a)} {N(b)}\" fill=\"none\"/>");
         void Dot(double x, double y, double r) => Add($"<circle cx=\"{N(x)}\" cy=\"{N(y)}\" r=\"{N(r)}\"/>");
-        if (kind == "table")
+        if (kind == "dining-set")
         {
             foreach (double x in new[] { .53, 1.15 })
             {
@@ -227,7 +238,11 @@ internal sealed partial class SvgWriter
                 foreach (double x in new[] { w - .435, w - .18 })
                     foreach (double y in new[] { .18, .43 }) Dot(x, y, .096);
                 break;
-            case "desk": Rect(.55, .08, .5, .28); Rect(.57, .51, .46, .44, .08); break;
+            case "table":
+                foreach (double x in new[] { w / 4, w * .75 })
+                    foreach (double y in new[] { .2, d - .2 }) Dot(x, y, .125);
+                break;
+            case "desk": Rect(.45, .08, .5, .28); Rect(.47, .44, .46, .16, .025); break;
         }
     }
 }

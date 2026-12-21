@@ -9,9 +9,15 @@ using Shape = NetTopologySuite.Geometries.Geometry;
 
 namespace FloorPlanGeneration.Exchange;
 
+// The first two points run along the back of the item. The opposite edge
+// includes the approach. Drawings and the on-screen check use this same frame.
 internal sealed record FitTest(string Item, double WidthM, double DepthM, double ApproachM, List<Point2>? Reserved)
 {
     public bool Fits => Reserved != null;
+
+    internal static ReadOnlySpan<double> Positions(bool cornersFirst = false) => cornersFirst
+        ? [0, 1, .5, .25, .75, .125, .875, .375, .625]
+        : [.5, 0, 1, .25, .75, .125, .875, .375, .625];
 }
 
 internal sealed record Glass(string Opening, double AreaM2, double BearingDegrees);
@@ -64,12 +70,14 @@ internal sealed record FloorMeasures(Measures Summary, List<RoomMeasure> Rooms, 
             (double w, double d, List<Point2> outline) = ClearRectangle(inside);
             List<Glass> glass = new();
             List<Polygon> blocked = new();
+            List<Polygon> windows = new();
             foreach (ModelOpening opening in cuts[room.Id])
             {
                 Axis2 wall = hosts[opening.HostWall];
                 double u = wall.Along(opening.Location), half = opening.Width / 2;
                 if (opening.Kind == "window")
                 {
+                    windows.Add(wall.Strip(u - half, u + half, -.25, .25));
                     int sign = shape.Covers(Geo.Pt(wall.At(u, .02))) ? -1 : 1;
                     double azimuth = Math.Atan2(-sign * wall.Y, sign * wall.X) * 180 / Math.PI;
                     glass.Add(new Glass(opening.Id, R(opening.Width * opening.Height), R((azimuth - rotation % 360 + 720) % 360)));
@@ -100,7 +108,7 @@ internal sealed record FloorMeasures(Measures Summary, List<RoomMeasure> Rooms, 
                 }
             }
             rooms.Add(new RoomMeasure(room.Id, room.UnitId, room.Kind, R(shape.Area), R(clear.Area), R(w), R(d),
-                outline, Fit(room.Kind, inside, blocked), glass, shaft, gap));
+                outline, Fit(room.Kind, inside, blocked, windows), glass, shaft, gap));
         }
         List<PrivacyIssue> privacy = Access(model, cuts);
         List<HomeRoute> routes = WalkNetwork.Measure(model, axes);
@@ -165,7 +173,7 @@ internal sealed record FloorMeasures(Measures Summary, List<RoomMeasure> Rooms, 
         return (width, depth, best);
     }
 
-    internal static FitTest? Fit(string kind, Polygon p, List<Polygon> obstacles)
+    internal static FitTest? Fit(string kind, Polygon p, List<Polygon> obstacles, List<Polygon>? windows = null)
     {
         (string item, double w, double d, double front) = kind switch
         {
@@ -179,20 +187,32 @@ internal sealed record FloorMeasures(Measures Summary, List<RoomMeasure> Rooms, 
         };
         if (item == "") return null;
         IPreparedGeometry clear = PreparedGeometryFactory.Prepare(p);
+        var positions = FitTest.Positions(kind is "bathroom" or "living_sleeping");
+        Polygon? atWindow = null;
         foreach (Axis2 edge in Geo.Sides(Geo.Outline(p)).OrderByDescending(e => e.Length))
         {
             double extra = edge.Length - w - .002;
             if (extra < 0) continue;
-            bool left = p.Covers(Geo.Pt(edge.At(edge.Length / 2, .001)));
-            foreach (double f in new[] { .5, 0, 1, .25, .75, .125, .875, .375, .625 })
+            int sign = p.Covers(Geo.Pt(edge.At(edge.Length / 2, .001))) ? 1 : -1;
+            foreach (double f in positions)
             {
                 double start = .001 + f * extra, reach = d + front + .001;
-                Polygon full = edge.Strip(start, start + w, left ? .001 : -reach, left ? reach : -.001);
-                if (clear.Covers(full) && obstacles.All(o => !o.Intersects(full)))
-                    return new FitTest(item, w, d, front, Geo.Outline(full));
+                Polygon full = edge.Strip(start, start + w, sign * .001, sign * reach);
+                if (!clear.Covers(full) || obstacles.Any(o => o.Intersects(full))) continue;
+                // Prefer a solid wall for the back of a bed or sofa when possible.
+                if (windows is { Count: > 0 } && item is "bed" or "sofa")
+                {
+                    LineString back = Geo.Line(edge.At(start, sign * .001), edge.At(start + w, sign * .001));
+                    if (windows.Any(g => g.Intersects(back)))
+                    {
+                        atWindow ??= full;
+                        continue;
+                    }
+                }
+                return new FitTest(item, w, d, front, Geo.Outline(full));
             }
         }
-        return new FitTest(item, w, d, front, null);
+        return new FitTest(item, w, d, front, atWindow == null ? null : Geo.Outline(atWindow));
     }
 
     private static List<PrivacyIssue> Access(BuildingModel model, ILookup<string, ModelOpening> cuts)

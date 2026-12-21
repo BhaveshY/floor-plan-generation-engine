@@ -97,9 +97,10 @@ internal sealed partial class SvgWriter(BuildingModel model)
         Add("<g pointer-events=\"none\">");
         Dictionary<string, Axis2> direction = model.Walls.ToDictionary(wall => wall.Id, wall => wall.Frame());
         ILookup<string, ModelOpening> openings = model.Openings.SelectMany(o => o.ConnectsSpaces.Select(id => (id, o))).ToLookup(p => p.id, p => p.o);
+        var measurements = model.Measurements ?? FloorMeasures.Evaluate(model).Rooms.ToDictionary(r => r.Id);
         foreach (PlanSpace room in model.Spaces)
         {
-            Room(room, openings[room.Id], direction);
+            Room(room, openings[room.Id], direction, measurements[room.Id]);
         }
         foreach (ModelWall wall in model.Walls) Wall(wall);
         Dimensions(true, false);
@@ -188,8 +189,8 @@ internal sealed partial class SvgWriter(BuildingModel model)
         Add($"<rect width=\"{N(length)}\" height=\"{N(0.065 * s)}\" fill=\"white\" stroke=\"{Ink}\" stroke-width=\"{N(.014 * s)}\"/>");
         for (int i = 0; i < 4; i += 2)
             Add($"<rect x=\"{N(i * length / 4)}\" width=\"{N(length / 4)}\" height=\"{N(.065 * s)}\"/>");
-        Text(0, -0.08 * s, 0.16 * s, "0");
-        Text(length, -0.08 * s, 0.16 * s, N(length) + " m", "500", "end");
+        Text(0, -0.08 * s, 0.17 * s, "0");
+        Text(length, -0.08 * s, 0.17 * s, N(length) + " m", "500", "end");
         Add("</g>");
     }
 
