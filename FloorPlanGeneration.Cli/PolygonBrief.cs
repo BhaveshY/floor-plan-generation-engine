@@ -92,11 +92,12 @@ internal sealed class PolygonBrief
         {
             if (!Valid(bay?.Id) || bay.Rooms is { Count: > 80 } || bay.Template != null && bay.Rooms != null)
                 throw new PlanProblem("floor.bay", "Check bay IDs. Choose an approved type or specify rooms.", bay?.Id);
-            if (bay.Links is { } links && (bay.Rooms is not { Count: > 0 } || bay.Entry == null || links.Count is < 1 or > 256 ||
+            // Up to 256 approved doors and passages, plus one window per habitable room.
+            if (bay.Links is { } links && (bay.Rooms is not { Count: > 0 } || bay.Entry == null || links.Count is < 1 or > 336 ||
                 links.Any(l => l == null || !LibraryUnit.Key(l.Id, 189) || !LibraryUnit.Key(l.From) || !LibraryUnit.Key(l.To) || l.From == l.To ||
-                    l.Kind is not ("door" or "passage") || l.Width is < .5 or > 6 || !ValidPoint(l.At)) ||
+                    l.Kind is not ("door" or "passage" or "window") || l.Width is < .5 or > 6 || !ValidPoint(l.At)) ||
                 links.Select(l => l.Id).Distinct().Count() != links.Count))
-                throw new PlanProblem("floor.links", "Check the saved doors and passages for this apartment.", bay.Id);
+                throw new PlanProblem("floor.links", "Check the saved doors, passages and windows for this apartment.", bay.Id);
             _ = StudyRequest.AreaRange(bay.Type);
         }
         if (OpeningLocations is { Count: > 2048 } || OpeningLocations?.Any(p => !LibraryUnit.Key(p.Key) || !ValidPoint(p.Value)) == true)

@@ -271,6 +271,23 @@ internal sealed partial class PolygonSolver
         return new OpeningPlan(link.Id, link.Kind, link.From, link.To, host, link.Width, at);
     }
 
+    private OpeningPlan RetainWindow(RoomLink window, List<Axis2> faces)
+    {
+        Point2 at = _brief.OpeningLocations?.GetValueOrDefault(window.Id) ?? window.At;
+        double margin = window.Width / 2 + OpeningPlan.ReturnM;
+        Axis2 host = faces.FirstOrDefault(e => e.Contains(at, margin, .00015));
+        if (host.A == null)
+        {
+            string reason = FormattableString.Invariant($"The {window.Width:0.###} m window no longer fits on this room's exterior wall. ") +
+                "Reduce the partition move or specify a window move in the same revision.";
+            throw new PlanProblem("move.window", reason, window.Id)
+            {
+                Evidence = new { room = window.From, centre = at, widthM = Math.Round(window.Width, 6), returnM = OpeningPlan.ReturnM }
+            };
+        }
+        return new OpeningPlan(window.Id, window.Kind, window.From, window.To, host, window.Width, at);
+    }
+
     private HomePlan Connect(PlanSpace bay, List<PlanSpace> rooms, Point2 entry, List<LibraryDoor> approved = null,
         Dictionary<string, Point2> locations = null, List<RoomLink> saved = null)
     {
@@ -283,9 +300,21 @@ internal sealed partial class PolygonSolver
 
         List<OpeningPlan> cuts = new();
         double door = _brief.DoorM;
+        // Earlier saved projects have only interior links. Reconstruct their
+        // original glazing until the next edit records the actual openings.
+        List<RoomLink> windows = saved?.Where(l => l.Kind == "window").ToList();
+        if (windows is { Count: > 0 } && windows.Count != rooms.Count(Habitable))
+            throw new PlanProblem("floor.links", "Keep one window per habitable room.", bay.Id);
         foreach (PlanSpace room in rooms.Where(Habitable))
         {
             List<Axis2> faces = Light(room.Boundary).Where(e => e.Length > 1.15).OrderByDescending(e => e.Length).ToList();
+            if (windows is { Count: > 0 })
+            {
+                RoomLink window = windows.Find(w => w.From == room.Id && w.To == "outside" && w.Id == "window-" + room.Id);
+                if (window == null) throw new PlanProblem("floor.links", "Check the saved exterior window for this room.", room.Id);
+                cuts.Add(RetainWindow(window, faces));
+                continue;
+            }
             if (faces.Count == 0) throw new PlanProblem("floor.window", "Provide a full exterior window edge.", room.Id);
             Axis2 face = faces[0];
             cuts.Add(new("window-" + room.Id, "window", room.Id, "outside", face, Math.Min(3.6, Math.Min(face.Length - .45, face.Length * .69))));
@@ -311,7 +340,7 @@ internal sealed partial class PolygonSolver
             string id = "door-" + bay.Id;
             if (!saved.Any(l => l.Id == id && l.Kind == "door" && l.From == hall.Id && l.To == first.Id && Math.Abs(l.Width - door) < Geo.Eps))
                 throw new PlanProblem("move.access", "Keep the original entrance connected to the same room and hall.", id);
-            foreach (RoomLink link in saved.Where(l => l.Id != id)) cuts.Add(RetainLink(link, rooms));
+            foreach (RoomLink link in saved.Where(l => l.Id != id && l.Kind != "window")) cuts.Add(RetainLink(link, rooms));
         }
         if (approved != null)
         {

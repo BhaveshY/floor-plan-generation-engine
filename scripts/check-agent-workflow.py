@@ -146,20 +146,26 @@ def run_workflow(root, command):
                                        **{"from": "unit-02-foyer-1", "to": "unit-02-living-1"})
     run("Shorter edit", "--input", original, "--move", bedroom + ".east=0.10")
     run("Repeated move blocked", "--input", project("Shorter edit"), "--move", bedroom + ".east=0.20", fail="move.access")
-    run("Paired edit", *edit, "--move", "unit-02-foyer-1.east=0.30", "--keep", "unit-01", "--keep", "unit-03", "--keep", "cores")
+    run("Paired edit", *edit, "--move", "unit-02-foyer-1.east=0.30", "--keep", "unit-01", "--keep", "unit-03",
+        "--keep", "cores", "--keep", "facade")
     run("Reopened edit", "--input", project("Paired edit"))
 
     def access(model):
         return {o["id"]: [o["kind"], sorted(o["connectsSpaces"]), o["width"]]
                 for o in model["openings"] if o["kind"] in ("door", "passage")}
 
+    def windows(model):
+        return {o["id"]: o for o in model["openings"] if o["kind"] == "window"}
+
     before = read(original.parent / "plan.model.json")
+    assert len(windows(before)) == 8
     room = next(r for r in before["spaces"] if r["id"] == bedroom)
     for name, distance in [("Shorter edit", .10), ("Paired edit", .30), ("Reopened edit", .30)]:
         folder = root / name
         jsonschema.validate(read(project(name))["blueprint"], schemas["floor"])
         after = read(folder / "plan.model.json")
         same_geometry(access(before), access(after))
+        same_geometry(windows(before), windows(after))
         revised = next(r for r in after["spaces"] if r["id"] == bedroom)
         near(max(p["x"] for p in revised["boundary"]) - max(p["x"] for p in room["boundary"]), distance)
         assert revised["area"] > room["area"]
@@ -167,8 +173,18 @@ def run_workflow(root, command):
         assert metrics["fitChecks"] == 15 and metrics["fitMisses"] == 0
     for filename in ("plan.model.json", "plan.ifc", "plan.dxf"):
         assert (root / "Paired edit" / filename).read_bytes() == (root / "Reopened edit" / filename).read_bytes()
+    collision = ["--input", original, "--move", bedroom + ".east=-0.60"]
+    window = "window-" + bedroom
+    clash = run("Window conflict", *collision, fail="move.window")
+    assert clash["diagnostics"][0]["sourceId"] == window and clash["evidence"]["room"] == bedroom
+    run("Facade locked", *collision, "--keep", "facade", fail="protect.conflict")
+    run("Explicit window move", *collision, "--move", window + "=-0.25")
+    shifted = windows(read(root / "Explicit window move/plan.model.json"))
+    expected = windows(before)
+    expected[window]["location"]["x"] -= .25
+    same_geometry(shifted, expected)
     assert snapshot == {p.name: p.read_bytes() for p in original.parent.iterdir() if p.is_file()}
-    print("Landing, impossible edit refused, shorter and coordinated moves retained every door and passage on reopen")
+    print("Landing, direct access and facade retained, conflicting partition refused, explicit window change verified")
 
     source = from_agent("--write-sample", "campus")
     jsonschema.validate(source, schemas["site"])

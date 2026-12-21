@@ -22,7 +22,7 @@ In a new chat, try a multi-building project.
 
 Open `index.html` in the drawing folder and select a room. Use **Keep fixed** for geometry that must stay put. **Save request** records the edits against that exact `design.plan.json`. Give the agent both files or use **Copy request** in chat.
 
-For example, in the sample apartment 02, moving the bedroom wall 30 cm east would block the direct passage from the foyer to the living room. The engine reports how much shared wall is missing. A 10 cm move fits. The full 30 cm fits if you also move the foyer wall 30 cm east.
+For example, in the sample apartment 02, moving the bedroom wall 30 cm east would block the direct passage from the foyer to the living room. The engine reports how much shared wall is missing. A 10 cm move fits. The full 30 cm fits if you also move the foyer wall 30 cm east. Both edits keep the windows in place.
 
 ## Run from a checkout
 

@@ -60,6 +60,7 @@ async function exercise(browser) {
   await shot("landing");
   assert.equal(await p.locator("[data-room]").count(),20);
   await download("project","original.plan.json");
+  tool(0,["--input","original.plan.json","--bundle","initial"]);
   await el("unit").selectOption("unit-02");
   const east = async room => {
     await p.locator('[data-room="unit-02-'+room+'-1"]').click();
@@ -85,6 +86,9 @@ async function exercise(browser) {
   await download("project","coordinated.plan.json");
   tool(0,["--input","original.plan.json","--request","coordinated.json","--bundle","coordinated"]);
   assert.deepEqual(read("coordinated.plan.json"),read("coordinated/design.plan.json"));
+  const windows = name => read(name+"/plan.model.json").openings.filter(o => o.kind === "window");
+  assert.equal(windows("initial").length,8);
+  assert.deepEqual(windows("coordinated"), windows("initial"));
   const passage = read("coordinated/plan.model.json").openings.find(o => o.id === "door-unit-02-living-1");
   assert.deepEqual(passage.connectsSpaces,["unit-02-foyer-1","unit-02-living-1"]);
   assert.ok(Math.abs(passage.width - .91) < 1e-6);

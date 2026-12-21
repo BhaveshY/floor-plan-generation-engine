@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.0
+
+- Moving an interior partition in a polygon apartment keeps exterior windows in place at their existing widths. A partition that would run into a window returns `move.window` before writing any files. Windows can still be moved explicitly.
+- Saved apartment opening records can now include windows. Older projects reopen with their original glazing. Use 0.4.0 or newer for revisions saved with window records.
+
 ## 0.3.0
 
 - Renamed the repository, skill display, drawing viewer and release packages to Plan Studio by EBA. The `$plan-studio` skill and existing launchers still work.

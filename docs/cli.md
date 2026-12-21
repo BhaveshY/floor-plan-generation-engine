@@ -166,7 +166,7 @@ dotnet pack FloorPlanGeneration.Cli/FloorPlanGeneration.Cli.csproj --configurati
 dotnet tool install FloorPlanGeneration.Cli \
   --tool-path .tools \
   --add-source FloorPlanGeneration.Cli/bin/Release \
-  --version 0.3.0
+  --version 0.4.0
 
 .tools/floorplan-gen --list-samples
 .tools/floorplan-gen --sample rectangular-core --output outputs/rectangular-core-output.json --summary

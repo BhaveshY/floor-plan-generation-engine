@@ -72,13 +72,13 @@ internal sealed partial class StudioProject
         Dictionary<string, string> owners = source.Spaces.ToDictionary(s => s.Id, s => s.UnitId);
         ILookup<string, ModelOpening> openings = source.Openings
             .ToLookup(o => o.ConnectsSpaces.Select(owners.GetValueOrDefault).FirstOrDefault(v => v != null));
-        // A frozen home keeps its doors and passages, even if a different
-        // access route would rank higher after moving a nearby partition.
+        // Freeze physical openings before editing. A different access route
+        // or a wider window may rank higher after a partition moves.
         BaySpec Freeze(PlanSpace bay)
         {
             List<PlanSpace> rooms = source.Spaces.Where(r => r.UnitId == bay.Id).ToList();
             HashSet<string> ids = rooms.Select(s => s.Id).ToHashSet();
-            List<RoomLink> links = openings[bay.Id].Where(o => o.Kind != "window")
+            List<RoomLink> links = openings[bay.Id]
                 .Select(o => new RoomLink(o.Id, o.Kind, o.ConnectsSpaces[0], o.ConnectsSpaces[1], o.Width, o.Location)).ToList();
             RoomLink entry = links.First(o => o.Kind == "door" && !ids.Contains(o.From));
             BaySpec assigned = Blueprint.Bays.Find(b => b.Id == bay.Id);
@@ -168,8 +168,11 @@ internal sealed partial class StudioProject
             try { alternatives.Add(solver.Solve(i)); }
             catch (PlanProblem problem)
             {
-                PlanProblem reason = (problem.Code is "floor.opening" or "move.access") && Protected?.Any(p => p.Id == problem.SourceId) == true
-                    ? Locked.Conflict(problem.SourceId) : problem;
+                PlanProblem reason = problem;
+                if ((problem.Code is "floor.opening" or "move.access" or "move.window") && Protected?.Any(p => p.Id == problem.SourceId) == true)
+                    reason = Locked.Conflict(problem.SourceId);
+                else if (problem.Code == "move.window" && Protected?.Any(p => p.Id == "facade") == true)
+                    reason = Locked.Conflict("facade");
                 error ??= reason;
                 SearchNotes.Add(Diagnostic.Warning(reason.Code, reason.Message, reason.SourceId));
             }
